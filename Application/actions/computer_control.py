@@ -356,6 +356,14 @@ def _screen_find(description: str) -> tuple[int, int] | None:
 
     return None
 
+# Actions that move or press the mouse. They only run while the user has
+# mouse control switched on (core/mouse_control.py, off at every launch).
+_MOUSE_ACTIONS = frozenset({
+    "click", "left_click", "double_click", "right_click", "move", "drag",
+    "scroll", "screen_click",
+})
+
+
 def computer_control(
     parameters: dict,
     response=None,
@@ -415,6 +423,14 @@ def computer_control(
 
     print(f"[ComputerControl] ▶ {action}  {params}")
 
+    if action in _MOUSE_ACTIONS:
+        try:
+            from core import mouse_control
+            if not mouse_control.is_enabled():
+                return mouse_control.OFF_MESSAGE
+        except ImportError:
+            pass
+
     try:
 
         if action == "type":
@@ -453,10 +469,17 @@ def computer_control(
             return _press(params.get("key", "enter"))
 
         if action == "scroll":
-            return _scroll(
-                direction=params.get("direction", "down"),
-                amount=int(params.get("amount", 3)),
-            )
+            try:
+                # One wheel notch per unit on Windows too (raw PyAutoGUI scrolls 1/120 notch).
+                from core import mouse_control
+                return mouse_control.scroll(
+                    params.get("direction", "down"), int(params.get("amount", 3))
+                )
+            except ImportError:
+                return _scroll(
+                    direction=params.get("direction", "down"),
+                    amount=int(params.get("amount", 3)),
+                )
 
         if action == "copy":
             return _clipboard_get()

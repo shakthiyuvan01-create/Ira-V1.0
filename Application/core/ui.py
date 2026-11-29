@@ -328,6 +328,7 @@ _ICON_SVG: dict[str, str] = {
                     '<path d="m7 21 5-5 5 5"/>',
     "rss":         '<path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/>'
                    '<circle cx="5" cy="19" r="1"/>',
+    "mouse-pointer": '<path d="M4.04 4.25a.5.5 0 0 1 .65-.65l16 6.5a.5.5 0 0 1-.06.95l-6.13 1.58a2 2 0 0 0-1.44 1.44l-1.58 6.13a.5.5 0 0 1-.95.06Z"/>',
     "search":      '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
     "send":        '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
     "server":      '<rect x="2" y="2" width="20" height="8" rx="2"/>'
@@ -3610,6 +3611,8 @@ class MainWindow(QMainWindow):
         sc_mute.activated.connect(self._toggle_mute)
         sc_full = QShortcut(QKeySequence("F11"), self)
         sc_full.activated.connect(self._toggle_fullscreen)
+        sc_mouse = QShortcut(QKeySequence("Ctrl+Shift+M"), self)
+        sc_mouse.activated.connect(self._toggle_mouse_control)
 
     def _toggle_fullscreen(self):
         if self.isFullScreen():
@@ -4169,6 +4172,21 @@ class MainWindow(QMainWindow):
         screen_btn.clicked.connect(self._on_see_screen)
         lay.addWidget(screen_btn)
 
+        # Mouse control safety switch: off at every launch; Ctrl+Shift+M flips it.
+        self._mouse_btn = _IconButton("MOUSE CONTROL OFF", "mouse-pointer",
+                                      color=C.TEXT_DIM, fixed_h=30)
+        self._mouse_btn.setToolTip("Let IRA move and click your mouse by voice (Ctrl+Shift+M). "
+                                   "Slam the cursor into a screen corner to stop it instantly.")
+        self._mouse_btn.clicked.connect(self._toggle_mouse_control)
+        lay.addWidget(self._mouse_btn)
+        try:
+            from core import mouse_control
+            mouse_control.add_listener(
+                lambda on: self._invoke_sig.emit(self._style_mouse_btn))
+        except Exception as e:
+            print(f"[UI] Mouse control unavailable: {e}")
+        self._style_mouse_btn()
+
         fs_btn = _IconButton("FULLSCREEN  [F11]", "maximize", color=C.TEXT_DIM, fixed_h=26)
         fs_btn.clicked.connect(self._toggle_fullscreen)
         lay.addWidget(fs_btn)
@@ -4496,6 +4514,33 @@ class MainWindow(QMainWindow):
         else:
             self._apply_state("LISTENING")
             self._log.append_log("SYS: Microphone active.")
+
+    def _toggle_mouse_control(self):
+        try:
+            from core import mouse_control
+            on = mouse_control.toggle()
+        except Exception as e:
+            self._log.append_log(f"SYS: Mouse control unavailable: {e}")
+            return
+        self._style_mouse_btn()
+        self._log.append_log("SYS: Mouse control ON — say \"mouse control off\" or press Ctrl+Shift+M to stop."
+                             if on else "SYS: Mouse control OFF.")
+
+    def _style_mouse_btn(self):
+        btn = getattr(self, "_mouse_btn", None)
+        if btn is None:
+            return
+        try:
+            from core import mouse_control
+            on = mouse_control.is_enabled()
+        except Exception:
+            on = False
+        if on:
+            btn.set_text("MOUSE CONTROL ON")
+            btn.set_color(C.WARN)
+        else:
+            btn.set_text("MOUSE CONTROL OFF")
+            btn.set_color(C.TEXT_DIM)
 
     def _style_mute_btn(self):
         if self._muted:
