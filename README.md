@@ -282,6 +282,17 @@ Run **`Launch IRA (debug).bat`** and read the error in the black window, or open
 Python isn't on PATH. Re-run the Python installer, choose **Modify**, and tick **Add Python to environment variables**. Or reinstall with **Add python.exe to PATH** ticked.
 </details>
 
+### Searching and opening websites by voice
+
+- "Open Chrome and search for Reddit": IRA shows the Google results in Chrome, then opens reddit.com.
+- "Open Edge and search for best laptops": the results, then the top result.
+- "Open Chrome and just search for cats": the results only.
+- "Search YouTube for lofi beats", "search for lofi music on YouTube": YouTube's own search page.
+- "Open Chrome and go to reddit", "open github.com in Chrome".
+- Two at once: "Open Chrome and search for YouTube, then open Chrome and search for Reddit".
+
+The top result comes from a web search, so this never moves your mouse and works with mouse control off.
+
 ### Mouse control by voice
 
 IRA can move and click your mouse, but only while you allow it. Mouse control is **off every time IRA starts**.
