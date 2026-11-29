@@ -2754,6 +2754,7 @@ class SettingsOverlay(QWidget):
     remoteRequested = pyqtSignal()
     autostart_check = None      # callable: () -> bool (set by MainWindow)
     autostart_requested = None  # callable: () -> bool
+    reset_onboarding_requested = None  # callable: () -> None
 
     _OW, _OH = 800, 566
 
@@ -3117,7 +3118,43 @@ class SettingsOverlay(QWidget):
         box, bl = self._make_field("power", "AUTO-START ON BOOT", "Launch IRA when Windows starts")
         bl.addWidget(self._autostart_btn)
         lay.addWidget(box)
+
+        # Re-run first-time setup (keys, Ollama, name, hobbies, personality).
+        self._reset_onb_btn = QPushButton("RESET ONBOARDING")
+        self._reset_onb_btn.setFixedHeight(30)
+        self._reset_onb_btn.setFont(_font(8, QFont.Weight.Bold))
+        self._reset_onb_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._reset_onb_btn.setStyleSheet(
+            f"QPushButton {{ background: {C.PANEL2}; color: {C.TEXT_MED}; "
+            f"border: 1px solid {C.BORDER}; border-radius: 10px; }}"
+            f"QPushButton:hover {{ color: {C.WARN}; border-color: {C.WARN}; }}"
+        )
+        self._reset_onb_btn.clicked.connect(self._on_reset_onboarding)
+        box, bl = self._make_field(
+            "user", "FIRST-TIME SETUP",
+            "Run the welcome setup again: API keys, Ollama, your name, hobbies, "
+            "news and IRA's personality. Your current answers are pre-filled.")
+        bl.addWidget(self._reset_onb_btn)
+        lay.addWidget(box)
         lay.addStretch(1)
+
+    def _on_reset_onboarding(self):
+        if not getattr(self, "_reset_armed", False):
+            self._reset_armed = True
+            self._reset_onb_btn.setText("CLICK AGAIN TO CONFIRM")
+            QTimer.singleShot(4000, self._disarm_reset)
+            return
+        self._reset_armed = False
+        self._do_close()
+        if self.reset_onboarding_requested:
+            self.reset_onboarding_requested()
+
+    def _disarm_reset(self):
+        self._reset_armed = False
+        try:
+            self._reset_onb_btn.setText("RESET ONBOARDING")
+        except RuntimeError:
+            pass
 
     def _on_autostart_click(self):
         if self.autostart_requested:
@@ -3540,8 +3577,11 @@ class MainWindow(QMainWindow):
         self._content_sig.connect(self._show_content)
         self._confirm_sig.connect(self._open_confirmation)
 
-        self._overlay: SetupOverlay | None = None
-        self._ready = self._check_config()
+        self._overlay: QWidget | None = None
+        self._onboard_dim: QWidget | None = None
+        self.on_onboarded = None          # callable(greeting) set by main.py
+        self._pending_greeting = ""
+        self._ready = self._check_config() and not self._needs_onboarding()
         # Face lock: the main window opens first, then the face scan covers it.
         # IRA's voice loop waits until the face (or password) is verified.
         self._face_lock = None
@@ -3619,6 +3659,8 @@ class MainWindow(QMainWindow):
             )
         if self._settings_dim and self._settings_dim.isVisible():
             self._settings_dim.setGeometry(cw.rect())
+        if getattr(self, "_onboard_dim", None) is not None:
+            self._layout_onboarding()
         if self._settings_overlay and self._settings_overlay.isVisible():
             ow, oh = SettingsOverlay._OW, SettingsOverlay._OH
             self._settings_overlay.setGeometry(
@@ -3749,6 +3791,7 @@ class MainWindow(QMainWindow):
         )
         ov.autostart_check = self._check_autostart
         ov.autostart_requested = self._toggle_autostart
+        ov.reset_onboarding_requested = self.reset_onboarding
         ov.refresh_autostart()
         ow, oh = SettingsOverlay._OW, SettingsOverlay._OH
         ov.setGeometry(
@@ -4518,7 +4561,94 @@ class MainWindow(QMainWindow):
         if not self._ready:
             self._show_setup()
 
+    @staticmethod
+    def _needs_onboarding() -> bool:
+        try:
+            from core.onboarding import needs_onboarding
+            return needs_onboarding()
+        except Exception as e:
+            print(f"[Onboarding] check failed: {e}")
+            return False
+
+    def _show_onboarding(self):
+        """First-run (or reset) onboarding: keys, Ollama, profile, personality."""
+        try:
+            from core.onboarding_ui import OnboardingOverlay
+        except Exception as e:
+            print(f"[Onboarding] unavailable, falling back to key setup: {e}")
+            self._show_key_setup()
+            return
+        if self._overlay:
+            self._overlay.hide()
+        cw = self.centralWidget()
+        dim = QWidget(cw)
+        dim.setStyleSheet("background: rgba(0, 0, 0, 150);")
+        dim.setGeometry(cw.rect())
+        dim.show()
+        self._onboard_dim = dim
+        ov = OnboardingOverlay(cw)
+        ow = min(OnboardingOverlay._OW, cw.width() - 32)
+        oh = min(OnboardingOverlay._OH, cw.height() - 32)
+        ov.setGeometry((cw.width() - ow) // 2, (cw.height() - oh) // 2, ow, oh)
+        ov.finished.connect(self._on_onboarding_done)
+        ov.show()
+        ov.raise_()
+        self._overlay = ov
+        # Keep the dim + card centred whenever the window resizes (the first
+        # run can open before the window reaches its final size).
+        cw.installEventFilter(self)
+        self._log.append_log("SYS: Welcome! Let's set IRA up for you.")
+
+    def _on_onboarding_done(self, profile: dict):
+        if self._overlay:
+            self._overlay.hide()
+            self._overlay.deleteLater()
+            self._overlay = None
+        if self._onboard_dim:
+            self._onboard_dim.hide()
+            self._onboard_dim.deleteLater()
+            self._onboard_dim = None
+        from core.user_profile import greeting
+        text = greeting()
+        self._log.append_log(f"IRA: {text}")
+        if self._ready and self.on_onboarded:
+            # IRA was already running (onboarding was reset from Settings).
+            self.on_onboarded(text)
+        else:
+            self._pending_greeting = text
+        self._ready = True
+        self._apply_state("LISTENING")
+
+    def eventFilter(self, obj, event):
+        if (event.type() == event.Type.Resize and obj is self.centralWidget()
+                and getattr(self, "_onboard_dim", None) is not None):
+            self._layout_onboarding()
+        return super().eventFilter(obj, event)
+
+    def _layout_onboarding(self):
+        cw = self.centralWidget()
+        if self._onboard_dim is not None:
+            self._onboard_dim.setGeometry(cw.rect())
+        ov = self._overlay
+        if ov is not None and type(ov).__name__ == "OnboardingOverlay":
+            ow, oh = min(ov._OW, cw.width() - 32), min(ov._OH, cw.height() - 32)
+            ov.setGeometry((cw.width() - ow) // 2, (cw.height() - oh) // 2, ow, oh)
+
+    def reset_onboarding(self):
+        """Settings -> Profile -> Reset onboarding."""
+        from core.user_profile import reset_profile
+        backup = reset_profile()
+        if backup:
+            self._log.append_log(f"SYS: Profile saved aside to {backup.name}; starting onboarding.")
+        self._show_onboarding()
+
     def _show_setup(self):
+        if self._needs_onboarding():
+            self._show_onboarding()
+            return
+        self._show_key_setup()
+
+    def _show_key_setup(self):
         ov = SetupOverlay(self.centralWidget())
         cw = self.centralWidget()
         ow, oh = 460, 420

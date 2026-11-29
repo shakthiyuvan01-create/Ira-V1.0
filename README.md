@@ -1,38 +1,302 @@
 # IRA V1.0
 
-> **Version 1.0.0** — Yuvan's personal AI assistant.
+> **Version 1.0.0**: a personal AI assistant for Windows that you talk to.
 
+## Contents
 
-IRA is organized into three folders:
+1. [What IRA is](#1-what-ira-is)
+2. [Download and install IRA](#2-download-and-install-ira)
+3. [First-run setup (what you will see)](#3-first-run-setup-what-you-will-see)
+4. [How to get a Gemini API key](#4-how-to-get-a-gemini-api-key)
+5. [How to get an Xkiro API key](#5-how-to-get-an-xkiro-api-key)
+6. [How to install Ollama](#6-how-to-install-ollama)
+7. [Troubleshooting](#7-troubleshooting)
+8. [Credits](#8-credits)
 
-- **Application** — source code, configuration, documentation, and project data.
-- **Runtime** — Python environment, local model, logs, and temporary files.
-- **Branding** — IRA logo and poster artwork.
+---
 
-## Start IRA
+## 1. What IRA is
 
-Double-click **Launch IRA.vbs** for a quiet launch, or **Launch IRA (debug).bat** to see startup errors.
+IRA (Intelligent Responsive Assistant) is an AI assistant that lives on your Windows PC. You talk to it with your voice or type to it, and it answers out loud. It can open apps, search the web, read your screen, manage files, play music, take notes, brief you on the news and weather, and much more. IRA uses online AI services (Gemini and Xkiro) for its brain, and can also use a free AI model that runs on your own computer (Ollama), so it keeps working when the internet doesn't. The first time IRA starts on a new computer, it asks who you are and how you'd like it to talk. After that it calls you by your name.
 
-Use **Install IRA Shortcut.bat** to create the IRA desktop shortcut. Keep the three folders beside the launch files.
+---
 
-## Connected apps (Composio)
+## 2. Download and install IRA
 
-IRA reaches every app connected in your Composio account — Gmail, Google Calendar, Drive, Docs, Sheets, GitHub, Reddit and anything else you add — through one `composio` tool.
+You need a Windows 10 or 11 PC with a microphone and speakers, about **10 GB of free disk space** (more if you install Ollama), and an internet connection for setup.
 
-1. Put your Composio project key in `Application/.env` as `COMPOSIO_API_KEY` (see `Application/.env.example`).
-2. Leave `COMPOSIO_TOOLKITS=all` to expose every connected app, or list slugs (`gmail,googledrive`) to narrow it.
-3. Connect apps either in the Composio dashboard or by asking IRA, for example "connect Google Drive". IRA opens the sign-in link and picks the new account up within a minute, no restart needed.
+### Step 1: Install Python 3.11
 
-Ask IRA "which apps are connected?" to see what it can use. IRA always finds an action with a search before running it, and asks before sending, deleting or publishing anything.
+1. Go to <https://www.python.org/downloads/windows/> and download **Python 3.11, "Windows installer (64-bit)"**.
+2. Run it. On the first screen, **tick "Add python.exe to PATH"**, then click **Install Now**.
 
-## Who IRA works for
+<!-- TODO: screenshot docs/images/python-installer.png (the "Add python.exe to PATH" box ticked) -->
 
-IRA is personalised for **Yuvan** — a software / AI developer from Kothagudem, Telangana, whose hobby is building AIs and improving IRA. IRA always addresses him as "Yuvan".
+### Step 2: Download IRA
 
-The profile lives in `Application/core/persona/user_profile.json` and is loaded by `Application/core/user_profile.py`, which feeds IRA's system prompt, spoken status lines, greetings and the HUD. Edit the JSON to change it; IRA picks up the change on the next session.
+1. Open <https://github.com/shakthiyuvan01-create/Ira-V1.0>.
+2. Click the green **Code** button, then **Download ZIP**.
+3. Right-click the downloaded ZIP, choose **Extract All…**, and extract it somewhere easy, such as `C:\IRA`.
 
-## V1.0 performance notes
+You'll get a folder that contains `Application`, `Setup IRA.bat`, `Launch IRA.vbs` and a few other files. Keep them all together.
 
-- **Knowledge Galaxy**: note linking no longer runs one giant regex per note; titles are pre-filtered by their words and each note's lowercase text, word set and wikilinks are cached. Scanning 2,000 notes went from ~16 s to ~2.8 s, adding a note ("remember that…") from ~160 ms to ~18 ms, and ranking uses an inverted index. The notes index is built in the background after IRA starts, and the window now loads while the index is built.
-- **Galaxy rendering**: rendering pauses when the window is hidden, the layout settles sooner, node meshes use half the triangles and pixel ratio is capped at 1.5.
-- **3D Studio**: renders only when the camera or scene changes (idle CPU dropped from ~100% of a core to ~1%), primitive geometry is built once and shared, and pixel ratio is capped at 1.5.
+<!-- TODO: screenshot docs/images/github-download-zip.png -->
+
+(If you know Git: `git clone https://github.com/shakthiyuvan01-create/Ira-V1.0.git`.)
+
+### Step 3: Run the setup
+
+Double-click **`Setup IRA.bat`**. It:
+
+1. creates a private Python environment for IRA in `Runtime\.venv`,
+2. installs everything IRA needs from `Application\requirements.txt`,
+3. installs the web browser IRA uses for web tasks,
+4. puts an **IRA** shortcut on your Desktop.
+
+It takes 5 to 15 minutes. If Windows asks "Do you want to allow this app…", click **Yes**.
+
+<details>
+<summary>Prefer to type the commands yourself?</summary>
+
+Open **Command Prompt** in the IRA folder and run, one at a time:
+
+```
+py -3.11 -m venv Runtime\.venv
+Runtime\.venv\Scripts\python.exe -m pip install --upgrade pip
+Runtime\.venv\Scripts\python.exe -m pip install -r Application\requirements.txt
+Runtime\.venv\Scripts\python.exe -m playwright install chromium
+"Install IRA Shortcut.bat"
+```
+</details>
+
+### Step 4: Start IRA
+
+- **The first time**, double-click **`Launch IRA (debug).bat`**. A black window shows what IRA is doing, which helps if something goes wrong.
+- **After that**, use the **IRA** icon on your Desktop (or `Launch IRA.vbs`), which starts IRA quietly.
+- Optional: to start IRA automatically when Windows starts, run `Runtime\.venv\Scripts\python.exe Application\startup.py` (undo with `--disable`), or use **Settings → Profile → Auto-start**.
+
+---
+
+## 3. First-run setup (what you will see)
+
+When IRA starts on a new computer, it first asks to register your face for face unlock (you can use a password instead). Then a **Welcome to IRA** window walks you through five short steps. It takes about 5 minutes and only happens once.
+
+![IRA's first-run window](docs/images/onboarding-first-run.png)
+
+### Step 1: API keys
+
+IRA's brain runs on online AI services. Each service gives you a free **API key**: a long, secret password that lets IRA use the service for you. Paste in:
+
+| Field | What it does | Where to get it |
+|---|---|---|
+| **Gemini API key** (recommended) | IRA's live voice and main brain | [Section 4](#4-how-to-get-a-gemini-api-key) |
+| **Xkiro API key** | Backup brain when Gemini is busy | [Section 5](#5-how-to-get-an-xkiro-api-key) |
+| **Another API** (optional) | Pick one: OpenRouter (free models), Groq (fast screen vision), AI/ML API, or Composio (Gmail, Drive and other apps) | The **How to get it?** link beside the field |
+
+Each field has a **How to get it?** link that opens the right page. You can skip any key (IRA warns you once) and add it later in **Settings → Providers**. Keys are saved only on your computer, in `Application\core\config\api_keys.json` and `Application\.env`.
+
+![Step 1: API keys](docs/images/onboarding-step1.png)
+
+### Step 2: Ollama (offline brain)
+
+IRA checks whether Ollama is installed and running and whether the AI model is downloaded. Use the buttons:
+
+- **Open Ollama download page** → install Ollama (see [Section 6](#6-how-to-install-ollama)).
+- **I've installed it · Check again** → IRA starts Ollama for you if it isn't running.
+- **Download model** → downloads `qwen3:4b-instruct` (about 2.5 GB). Or **Copy command** and paste it into Command Prompt.
+
+This step is optional. IRA works with just the online keys.
+
+![Step 2: Ollama](docs/images/onboarding-step2.png)
+
+### Step 3: About you
+
+- **Your name** (required): IRA will always call you by this name.
+- **Where you live** (city, state, country): used for weather, local news and time.
+- **Hobbies**: IRA brings these up in conversation.
+- **News you want to hear about**: tick topics like Technology, AI, Cricket or Movies, or type your own. IRA focuses news briefings on these.
+
+![Step 3: About you](docs/images/onboarding-step3.png)
+
+### Step 4: Personality
+
+Pick how IRA should talk to you:
+
+- **Smart & concise**: short, factual answers, no small talk.
+- **Conversational**: warm and chatty, asks about your day and uses your name often.
+
+![Step 4: Personality](docs/images/onboarding-step4.png)
+
+### Step 5: Check and enter
+
+A summary shows everything you chose. Click **Edit** to change any step, then **Enter IRA**. IRA greets you by name in the personality you picked, and the main screen opens.
+
+![Step 5: Summary](docs/images/onboarding-step5.png)
+
+### Changing your answers later
+
+Open **Settings** (gear icon, top right) → **Profile** → **Reset onboarding** (click it twice to confirm). The welcome window opens again with your current answers filled in. Your old profile is kept as `Application\core\persona\user_profile.backup.json`.
+
+Your profile is saved in `Application\core\persona\user_profile.json`. It is never uploaded to GitHub. `user_profile.example.json` beside it shows the format.
+
+---
+
+## 4. How to get a Gemini API key
+
+Gemini is Google's AI. Its key is free and powers IRA's live voice.
+
+1. Go to **Google AI Studio**: <https://aistudio.google.com/apikey>.
+2. Sign in with your Google (Gmail) account.
+3. If asked, accept the terms of service.
+4. Click **Create API key**. If it asks you to pick a Google Cloud project, choose **Create API key in new project** (or the default project).
+5. A long key that starts with **`AIza`** appears. Click **Copy**.
+6. Paste it into the **Gemini API key** field in IRA's welcome window (or **Settings → Providers** later).
+
+<!-- TODO: screenshot docs/images/gemini-create-key.png -->
+
+Tips:
+- Treat the key like a password. Don't share it or post it online.
+- The free tier has a daily limit. If IRA says Gemini is busy or over quota, it switches to Xkiro or Ollama automatically and tries Gemini again later.
+- Lost the key? Go back to the same page, where you can see, copy or delete your keys and create a new one.
+
+---
+
+## 5. How to get an Xkiro API key
+
+Xkiro is an AI service that works like OpenAI's API. IRA uses it as a backup brain (the `cohere/command-a` model by default).
+
+1. Go to the Xkiro website: <https://xkiro.com>.
+2. **Sign up** for a free account (email or Google sign-in), then sign in.
+3. Open your **Dashboard**, then the **API Keys** page.
+4. Click **Create new key** (give it a name like `IRA`), then **Copy** the key.
+5. Paste it into the **Xkiro API key** field in IRA's welcome window.
+
+<!-- TODO: screenshot docs/images/xkiro-create-key.png; confirm the exact menu names on xkiro.com -->
+
+IRA talks to Xkiro at `https://api.xkiro.com/v1`. To use a different Xkiro model, set `XKIRO_MODEL=` in `Application\.env`.
+
+---
+
+## 6. How to install Ollama
+
+Ollama runs a small AI model on your own computer. It's free, works offline and keeps your conversations private. It is slower than the online services on a PC without a strong graphics card (replies can take 20 to 90 seconds), so IRA uses it as a fallback.
+
+### Download and install
+
+1. Go to <https://ollama.com/download/windows> and click **Download for Windows**.
+2. Run `OllamaSetup.exe` and click **Install**. When it finishes, a llama icon appears near the clock. That means Ollama is running.
+
+<!-- TODO: screenshot docs/images/ollama-installer.png -->
+
+### Download the AI model
+
+Open **Command Prompt** (press the Windows key, type `cmd`, press Enter) and run:
+
+```
+ollama pull qwen3:4b-instruct
+```
+
+This downloads about 2.5 GB. Wait until it says **success**. (You can also click **Download model** in IRA's welcome window.)
+
+If your PC has 16 GB of RAM or more and you want smarter answers, you can also try `ollama pull qwen3:8b` and set `OLLAMA_MODEL=qwen3:8b` in `Application\.env`.
+
+### Check that it works
+
+```
+ollama list
+```
+
+shows `qwen3:4b-instruct` in the list. Then:
+
+```
+ollama run qwen3:4b-instruct "Say hello"
+```
+
+should print a reply. You can also open <http://127.0.0.1:11434> in a browser. It should say **Ollama is running**.
+
+### Choosing which brain answers first
+
+`AI_PROVIDER_ORDER` in `Application\.env` lists the AI services from left to right. IRA tries them in order and falls back to the next one if one fails. For example:
+
+```
+AI_PROVIDER_ORDER=gemini,xkiro,ollama
+```
+
+Put `ollama` first to answer offline by default. See `Application\.env.example` for every setting.
+
+---
+
+## 7. Troubleshooting
+
+<details>
+<summary><b>IRA doesn't open, or closes right away</b></summary>
+
+Run **`Launch IRA (debug).bat`** and read the error in the black window, or open `Runtime\ira_startup.log`. Most often `Runtime\.venv` is missing (run `Setup IRA.bat` again) or the IRA files were moved apart from each other.
+</details>
+
+<details>
+<summary><b>Face unlock doesn't recognise me / the camera won't start</b></summary>
+
+- Make sure no other app (Zoom, Teams, the Camera app) is using the webcam, and that **Windows Settings → Privacy & security → Camera** allows desktop apps.
+- Sit facing a light, not with a window behind you.
+- Use the **password** option on the lock screen to get in.
+- To turn face lock off, add `IRA_FACE_LOCK=0` to `Application\.env`.
+- To register your face again, delete `face.npz` in `%APPDATA%\IRA\face_lock\` (paste that path into File Explorer's address bar), then restart IRA.
+</details>
+
+<details>
+<summary><b>No sound, or IRA can't hear me</b></summary>
+
+- Check that Windows' default speaker and microphone are the ones you want (**Settings → System → Sound**).
+- In IRA, open **Settings → Audio**, then use **Test output** and **Test input**.
+- Press **F4** to unmute IRA if the mic button shows muted.
+- If the voice is missing but text replies work, run `Runtime\.venv\Scripts\python.exe -m pip install miniaudio edge-tts`.
+</details>
+
+<details>
+<summary><b>"API key not valid", "quota exceeded" or "429" errors</b></summary>
+
+- Re-copy the key: no spaces before or after it. Gemini keys start with `AIza`.
+- Fix keys in **Settings → Providers**, or re-run **Settings → Profile → Reset onboarding**.
+- "Quota exceeded" or "429" means the free daily limit was reached. IRA switches to the next provider in `AI_PROVIDER_ORDER`. Add an Xkiro key or install Ollama so it always has a fallback.
+</details>
+
+<details>
+<summary><b>Ollama: "not running" or "model not found"</b></summary>
+
+- Start Ollama from the Start menu (the llama icon appears near the clock), then click **Check again** in IRA.
+- Run `ollama list`. If `qwen3:4b-instruct` is missing, run `ollama pull qwen3:4b-instruct`.
+- Replies are slow on a PC without a graphics card. That's normal for local AI.
+</details>
+
+<details>
+<summary><b>pip fails while installing packages</b></summary>
+
+- Make sure you installed **Python 3.11** (64-bit) and ran `Setup IRA.bat` again.
+- If a package needs "Microsoft Visual C++ 14.0", install the free **Build Tools for Visual Studio** from <https://visualstudio.microsoft.com/visual-cpp-build-tools/> and run setup again.
+</details>
+
+<details>
+<summary><b>"py" or "python" is not recognized</b></summary>
+
+Python isn't on PATH. Re-run the Python installer, choose **Modify**, and tick **Add Python to environment variables**. Or reinstall with **Add python.exe to PATH** ticked.
+</details>
+
+### Connected apps (Composio)
+
+IRA can reach Gmail, Google Calendar, Drive, Docs, Sheets, GitHub and other apps connected in your Composio account. Put your Composio key in `Application\.env` as `COMPOSIO_API_KEY` (or choose Composio as the "another API" in the welcome window), then ask IRA, for example, "connect Google Drive". Ask "which apps are connected?" to see what it can use. IRA asks before sending, deleting or publishing anything.
+
+### Updating IRA
+
+Download the new ZIP and copy its files over your IRA folder, or run `git pull` if you cloned it. Your keys (`.env`, `api_keys.json`) and your profile (`user_profile.json`) are not in the download, so they are kept. Then run `Setup IRA.bat` again to pick up new packages.
+
+---
+
+## 8. Credits
+
+- **IRA** was created by **Yuvan** (software and AI developer, Kothagudem, Telangana), who built it as a personal assistant and keeps improving it.
+- Voice and AI: Google Gemini, Xkiro, Ollama with Qwen3, and Kokoro text-to-speech.
+- Parts of IRA's toolset were adapted from other open projects. See `Application/MARK-LVII-ATTRIBUTION.md`, `Application/MARK-LVII-LICENSE.txt` and `Application/BRAHMA-SOL-ATTRIBUTION.md`.
+- A step-by-step install website for non-technical friends lives in `install-site/` (deployable to Render with `render.yaml`).
+
+More technical documentation for developers is in `Application/README.md`.

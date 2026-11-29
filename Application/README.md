@@ -367,3 +367,15 @@ Licensed under **[Creative Commons BY-NC 4.0](https://creativecommons.org/licens
 
 </div>
 
+
+## User profile and first-run onboarding
+
+Who IRA is talking to lives in `core/persona/user_profile.json` (git-ignored; `user_profile.example.json` shows the format). It is loaded by `core/user_profile.py`, which feeds the system prompt (`prompt_block()`: name, location, hobbies, news interests and the chosen personality), spoken greetings and the HUD. `personalize()` swaps the original owner's name in the built-in persona files, tool descriptions and canned replies for the current user's name.
+
+When that file is missing (a fresh clone), `core/ui.py` shows `core/onboarding_ui.py` after face unlock: API keys → Ollama → about you → personality → summary. The saving logic is in `core/onboarding.py` (Gemini key → `core/config/api_keys.json`; other keys and `HOME_CITY` → `.env`). Settings → Profile → **Reset onboarding** moves the profile to `user_profile.backup.json` and runs it again with answers prefilled. Set `IRA_SKIP_ONBOARDING=1` to bypass it. Tests: `core/tests/test_onboarding.py`.
+
+## V1.0 performance notes
+
+- **Knowledge Galaxy**: note linking no longer runs one giant regex per note; titles are pre-filtered by their words and each note's lowercase text, word set and wikilinks are cached. Scanning 2,000 notes went from ~16 s to ~2.8 s, adding a note ("remember that…") from ~160 ms to ~18 ms, and ranking uses an inverted index. The notes index is built in the background after IRA starts, and the window now loads while the index is built.
+- **Galaxy rendering**: rendering pauses when the window is hidden, the layout settles sooner, node meshes use half the triangles and pixel ratio is capped at 1.5.
+- **3D Studio**: renders only when the camera or scene changes (idle CPU dropped from ~100% of a core to ~1%), primitive geometry is built once and shared, and pixel ratio is capped at 1.5.

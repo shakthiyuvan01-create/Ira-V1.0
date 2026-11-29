@@ -75,3 +75,9 @@ Data/
 # Globe page textures ship with the app
 !assets/globe/*.jpg
 !assets/globe/*.png
+
+# ---- Per-user profile (created by first-run onboarding; never shipped) ----
+# A fresh clone has no profile, so IRA runs onboarding. See user_profile.example.json.
+core/persona/user_profile.json
+core/persona/user_profile.backup.json
+core/persona/user_profile.json.tmp

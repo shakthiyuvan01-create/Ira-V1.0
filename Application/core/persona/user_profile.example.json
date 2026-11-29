@@ -1,0 +1,14 @@
+{
+  "name": "Your Name",
+  "address_as": "Your Name",
+  "location": {
+    "city": "Your city",
+    "state": "Your state",
+    "country": "Your country"
+  },
+  "profession": "",
+  "hobbies": ["cricket", "coding"],
+  "news_interests": ["Technology", "AI", "Sports"],
+  "personality": "smart",
+  "language": "English"
+}

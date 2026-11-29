@@ -45,5 +45,6 @@ edge-tts
 miniaudio
 PyQt6-WebEngine
 tinytuya
-openwakewordkokoro>=0.9
+openwakeword
+kokoro>=0.9
 soundfile

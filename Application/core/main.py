@@ -1432,9 +1432,33 @@ _load_ingested_tools()
 # --- Plugin system ---
 
 
+def _personalize(text):
+    """Swap the original owner's name for the current user's (no-op for the owner)."""
+    try:
+        from core.user_profile import personalize
+        return personalize(text)
+    except Exception:
+        return text
+
+
+def _user_name() -> str:
+    try:
+        from core.user_profile import address_name
+        return address_name()
+    except Exception:
+        return "Friend"
+
+
 class JarvisLive:
 
     def __init__(self, ui: JarvisUI):
+        # Built-in tool descriptions mention the original owner by name; after
+        # onboarding they should name whoever is using this copy of IRA.
+        try:
+            from core.user_profile import personalize_in_place
+            personalize_in_place(TOOL_DECLARATIONS)
+        except Exception:
+            pass
         self.ui             = ui
         self.session        = None
         self.audio_in_queue = None
@@ -1562,7 +1586,7 @@ class JarvisLive:
         text = text.strip()
         print(f"[IRA] User: {text}")
         self.ui.write_log(f"You: {text}")
-        append_chat("Yuvan", text)
+        append_chat(_user_name(), text)
         try:
             from core.memory.session_search import index_message
             index_message(datetime.now().isoformat(), "user", text)
@@ -1678,7 +1702,7 @@ class JarvisLive:
 
     def speak(self, text: str):
         """Speak cleaned text through expressive Gemini TTS or local fallback."""
-        text = self._clean_text_for_speech(text)
+        text = self._clean_text_for_speech(_personalize(text))
         if not text or not text.strip():
             return
         from core import tts as _tts
@@ -2248,7 +2272,7 @@ class JarvisLive:
     def speak_error(self, tool_name: str, error: str):
         short = str(error)[:120]
         self.ui.write_log(f"ERR: {tool_name} — {short}")
-        self.speak(f"Yuvan, {tool_name} encountered an error. {short}")
+        self.speak(f"{_user_name()}, {tool_name} encountered an error. {short}")
 
     # ── Text chat pipeline ─────────────────────────────────────────────────────────
 
@@ -2509,7 +2533,7 @@ class JarvisLive:
             )
         ]
         config = types.GenerateContentConfig(
-            system_instruction="\n\n".join(system_parts),
+            system_instruction=_personalize("\n\n".join(system_parts)),
             tools=[types.Tool(function_declarations=TOOL_DECLARATIONS)],
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
             max_output_tokens=2000,
@@ -3034,9 +3058,15 @@ class JarvisLive:
     def _build_system_prompt(self) -> str:
         """Build system prompt from JARVIS.md + memory + session context."""
         try:
-            return _load_system_prompt()
+            prompt = _load_system_prompt()
         except Exception:
-            return "You are IRA, a helpful AI assistant."
+            prompt = "You are IRA, a helpful AI assistant."
+        try:
+            from core.user_profile import personalize, prompt_block
+            prompt = personalize(prompt) + "\n\n" + prompt_block()
+        except Exception:
+            pass
+        return prompt
 
     def _silence(self) -> None:
         """Cut IRA's voice now and cancel every utterance already requested.
@@ -3265,7 +3295,7 @@ class JarvisLive:
             response_modalities=["AUDIO"],
             output_audio_transcription={},
             input_audio_transcription={},
-            system_instruction="\n".join(parts),
+            system_instruction=_personalize("\n".join(parts)),
             tools=[{"function_declarations": TOOL_DECLARATIONS}],
             session_resumption=types.SessionResumptionConfig(),
             speech_config=types.SpeechConfig(
@@ -3995,6 +4025,7 @@ class JarvisLive:
         if not self.ui.muted:
             self.ui.set_state("LISTENING")
 
+        result = _personalize(result)
         print(f"[JARVIS] 📤 {name} → {str(result)[:80]}")
         return types.FunctionResponse(
             id=fc.id, name=name,
@@ -4570,6 +4601,15 @@ def main():
         ui.wait_for_api_key()
         jarvis = JarvisLive(ui)
         live["jarvis"] = jarvis
+
+        def _greet(text: str) -> None:
+            threading.Thread(target=jarvis.speak, args=(text,), daemon=True,
+                             name="IRA-Greeting").start()
+        ui._win.on_onboarded = _greet
+        if ui._win._pending_greeting:
+            first = ui._win._pending_greeting
+            ui._win._pending_greeting = ""
+            threading.Timer(2.5, _greet, args=(first,)).start()
         try:
             asyncio.run(jarvis.run())
         except KeyboardInterrupt:
