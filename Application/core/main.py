@@ -2416,6 +2416,18 @@ class JarvisLive:
                 return spoken
             return report
 
+        # Mouse control: "move the mouse to the center", "right click", "scroll down",
+        # "drag to the top right", "mouse control on/off". Refused while the switch is off.
+        try:
+            from core import mouse_intents
+            mouse_command = mouse_intents.match(command)
+            if mouse_command:
+                self.ui.write_log(f"SYS: Mouse: {mouse_command['action']}")
+                loop = asyncio.get_running_loop()
+                return await loop.run_in_executor(None, mouse_intents.handle, mouse_command)
+        except Exception as mouse_error:
+            print(f"[Mouse] fast command skipped: {mouse_error}")
+
         # Knowledge Galaxy: "open knowledge galaxy", "ask my notes ...", "butler mode on" always;
         # "remember that ..." while it is open; the next sentence after its mic button.
         try:

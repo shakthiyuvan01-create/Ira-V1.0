@@ -282,6 +282,17 @@ Run **`Launch IRA (debug).bat`** and read the error in the black window, or open
 Python isn't on PATH. Re-run the Python installer, choose **Modify**, and tick **Add Python to environment variables**. Or reinstall with **Add python.exe to PATH** ticked.
 </details>
 
+### Mouse control by voice
+
+IRA can move and click your mouse, but only while you allow it. Mouse control is **off every time IRA starts**.
+
+- **Turn it on:** click **MOUSE CONTROL** in the left panel or press **Ctrl+Shift+M** in IRA's window. For safety it can only be switched on at the PC, because IRA also takes commands from Discord, Slack, Telegram and the web dashboard.
+- **Turn it off:** the same button or shortcut, or say "mouse control off".
+- **Emergency stop:** throw the cursor into any corner of your main screen. IRA stops and switches mouse control off.
+- **Things to say:** "move the mouse to the center", "move the cursor to the top right", "move the mouse to 800 450", "move the mouse left 200", "click", "right click", "double click", "click the center", "scroll down", "scroll up 10", "scroll right", "drag to the center", "drag from top left to 900 500", "start dragging" … "drop", "where is the mouse".
+- Named spots ("center", "top left") are on the monitor the cursor is on now. Coordinates span all monitors, so a screen to the left of your main one uses negative x.
+- While mouse control is off, IRA's AI also cannot click, move, drag or scroll for you.
+
 ### Connected apps (Composio)
 
 IRA can reach Gmail, Google Calendar, Drive, Docs, Sheets, GitHub and other apps connected in your Composio account. Put your Composio key in `Application\.env` as `COMPOSIO_API_KEY` (or choose Composio as the "another API" in the welcome window), then ask IRA, for example, "connect Google Drive". Ask "which apps are connected?" to see what it can use. IRA asks before sending, deleting or publishing anything.
