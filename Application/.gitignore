@@ -63,7 +63,7 @@ orb-ui/.vercel/
 node_modules/
 
 # ---- Runtime-generated content (code ships, artifacts stay local) ----
-Data/
+/Data/
 *.jpg
 *.jpeg
 *.png
