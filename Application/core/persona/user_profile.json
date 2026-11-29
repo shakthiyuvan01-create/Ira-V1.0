@@ -1,0 +1,15 @@
+{
+  "name": "Yuvan",
+  "address_as": "Yuvan",
+  "location": {
+    "city": "Kothagudem",
+    "state": "Telangana",
+    "country": "India"
+  },
+  "profession": "Software developer (AI developer)",
+  "hobbies": [
+    "Developing AIs",
+    "Improving IRA"
+  ],
+  "language": "English"
+}

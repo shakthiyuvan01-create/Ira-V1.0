@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install IRA on Windows</title>
+<meta name="description" content="Step-by-step guide to install and run IRA, the desktop AI assistant, on Windows.">
+<style>
+  :root {
+    --bg: #0b0d12; --surface: #12151c; --surface-2: #171b24; --border: rgba(255,255,255,0.08);
+    --text: #e8eaf0; --muted: #9aa3b2; --accent: #7c9cff; --accent-soft: rgba(124,156,255,0.12);
+    --ok: #4ade80; --warn: #fbbf24; --radius: 14px; --space: 16px;
+    --mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    --sans: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #f7f8fb; --surface: #ffffff; --surface-2: #f1f3f8; --border: rgba(15,23,42,0.10);
+            --text: #0f172a; --muted: #5b6478; --accent: #3b5bdb; --accent-soft: rgba(59,91,219,0.08); }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 0 24px; }
+  header { padding: 72px 0 40px; }
+  .eyebrow { color: var(--accent); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; font-size: 12px; }
+  h1 { font-size: clamp(32px, 5vw, 44px); line-height: 1.15; margin: 12px 0 16px; letter-spacing: -0.02em; }
+  .lead { color: var(--muted); font-size: 18px; max-width: 640px; margin: 0; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+  .chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--border);
+          border-radius: 999px; color: var(--muted); font-size: 13px; background: var(--surface); }
+  .chip svg { width: 14px; height: 14px; }
+  nav.toc { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 88%, transparent);
+            backdrop-filter: blur(10px); border-bottom: 1px solid var(--border); }
+  nav.toc .wrap { display: flex; gap: 4px; overflow-x: auto; padding-top: 10px; padding-bottom: 10px; }
+  nav.toc a { color: var(--muted); font-size: 14px; padding: 6px 12px; border-radius: 8px; white-space: nowrap; }
+  nav.toc a:hover { color: var(--text); background: var(--surface-2); text-decoration: none; }
+  section { padding: 40px 0 8px; scroll-margin-top: 64px; }
+  h2 { font-size: 24px; margin: 0 0 6px; letter-spacing: -0.01em; display: flex; align-items: center; gap: 12px; }
+  .num { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 10px;
+         background: var(--accent-soft); color: var(--accent); font-size: 15px; font-weight: 700; flex: none; }
+  .sub { color: var(--muted); margin: 0 0 20px 44px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px 22px; margin: 12px 0 12px 44px; }
+  .card h3 { margin: 0 0 6px; font-size: 16px; }
+  .card p { margin: 6px 0; color: var(--muted); }
+  ol.steps { margin: 8px 0 0; padding-left: 20px; }
+  ol.steps li { margin: 6px 0; }
+  .cmd { position: relative; margin: 10px 0; }
+  .cmd pre { margin: 0; padding: 14px 92px 14px 16px; background: var(--surface-2); border: 1px solid var(--border);
+             border-radius: 10px; overflow-x: auto; font: 14px/1.5 var(--mono); color: var(--text); }
+  .copy { position: absolute; top: 8px; right: 8px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border);
+          background: var(--surface); color: var(--muted); font: 600 12px var(--sans); padding: 6px 10px; border-radius: 8px; cursor: pointer;
+          transition: color .15s, border-color .15s; }
+  .copy:hover { color: var(--text); border-color: var(--accent); }
+  .copy svg { width: 14px; height: 14px; }
+  .note { display: flex; gap: 12px; padding: 14px 16px; border-radius: 10px; margin: 12px 0 12px 44px;
+          background: var(--accent-soft); border: 1px solid var(--border); color: var(--text); font-size: 15px; }
+  .note.warn { background: rgba(251,191,36,0.10); }
+  .note svg { width: 18px; height: 18px; flex: none; margin-top: 3px; color: var(--accent); }
+  .note.warn svg { color: var(--warn); }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; }
+  code { font: 14px var(--mono); background: var(--surface-2); padding: 2px 6px; border-radius: 6px; border: 1px solid var(--border); }
+  kbd { font: 13px var(--mono); padding: 2px 6px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 6px; background: var(--surface); }
+  footer { color: var(--muted); font-size: 14px; padding: 48px 0 64px; border-top: 1px solid var(--border); margin-top: 48px; }
+  @media (max-width: 640px) { .card, .note, .sub { margin-left: 0; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></symbol>
+  <symbol id="i-win" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 12h18M12 3v18"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+  <symbol id="i-disk" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5"/><path d="M3 12c0 1.7 4 3 9 3s9-1.3 9-3"/></symbol>
+</svg>
+
+<header>
+  <div class="wrap">
+    <div class="eyebrow">Setup guide</div>
+    <h1>Install IRA on your Windows PC</h1>
+    <p class="lead">IRA is a voice-and-chat desktop assistant. Follow these steps in order. Each command has a copy button. Paste it into PowerShell and press <kbd>Enter</kbd>.</p>
+    <div class="meta">
+      <span class="chip"><svg><use href="#i-win"/></svg>Windows 10 or 11, 64-bit</span>
+      <span class="chip"><svg><use href="#i-clock"/></svg>About 20 minutes</span>
+      <span class="chip"><svg><use href="#i-disk"/></svg>About 6 GB free disk space</span>
+    </div>
+  </div>
+</header>
+
+<nav class="toc" aria-label="Steps">
+  <div class="wrap">
+    <a href="#python">1. Python</a><a href="#download">2. Get IRA</a><a href="#install">3. Install</a>
+    <a href="#keys">4. API keys</a><a href="#launch">5. Launch</a><a href="#local">6. Offline AI</a>
+    <a href="#use">Using IRA</a><a href="#help">Troubleshooting</a>
+  </div>
+</nav>
+
+<main class="wrap">
+  <section id="python">
+    <h2><span class="num">1</span>Install Python 3.11</h2>
+    <p class="sub">IRA runs on Python 3.11. Newer versions may fail to install some voice packages.</p>
+    <div class="card">
+      <ol class="steps">
+        <li>Open <a href="https://www.python.org/downloads/release/python-3119/" rel="noopener">python.org's Python 3.11 page</a> and download the <strong>Windows installer (64-bit)</strong>.</li>
+        <li>Run it. On the first screen, tick <strong>Add python.exe to PATH</strong>, then choose <strong>Install Now</strong>.</li>
+        <li>Open PowerShell (press <kbd>Win</kbd>, type <em>PowerShell</em>, press <kbd>Enter</kbd>) and check it worked:</li>
+      </ol>
+      <div class="cmd"><pre>py -3.11 --version</pre></div>
+      <p>You should see <code>Python 3.11.x</code>.</p>
+    </div>
+  </section>
+
+  <section id="download">
+    <h2><span class="num">2</span>Get the IRA folder</h2>
+    <p class="sub">Use the download link the IRA owner shared with you.</p>
+    <div class="card">
+      <ol class="steps">
+        <li>Download the IRA <strong>.zip</strong> file and extract it to a simple place, for example <code>C:\IRA</code>.</li>
+        <li>Open the folder. You should see <code>Application</code>, <code>Launch IRA.vbs</code> and <code>Launch IRA (debug).bat</code>.</li>
+        <li>If there is no <code>Runtime</code> or <code>Branding</code> folder, create empty ones next to <code>Application</code>.</li>
+      </ol>
+      <p>The rest of this guide assumes the folder is <code>C:\IRA</code>. If you used another place, change the path in the commands.</p>
+    </div>
+  </section>
+
+  <section id="install">
+    <h2><span class="num">3</span>Install IRA's packages</h2>
+    <p class="sub">This creates a private Python environment inside IRA's Runtime folder. It takes 5 to 15 minutes.</p>
+    <div class="card">
+      <h3>Go to the IRA folder</h3>
+      <div class="cmd"><pre>cd C:\IRA</pre></div>
+      <h3>Create the environment</h3>
+      <div class="cmd"><pre>py -3.11 -m venv Runtime\.venv</pre></div>
+      <h3>Install the packages</h3>
+      <div class="cmd"><pre>Runtime\.venv\Scripts\python.exe -m pip install --upgrade pip
+Runtime\.venv\Scripts\python.exe -m pip install -r Application\requirements.txt</pre></div>
+      <p>Red warnings are normal. If it ends with <code>Successfully installed</code> you are done.</p>
+    </div>
+  </section>
+
+  <section id="keys">
+    <h2><span class="num">4</span>Add your free API keys</h2>
+    <p class="sub">IRA needs at least one AI key. Keys stay on your PC in a file that is never shared.</p>
+    <div class="card">
+      <h3>Create your settings file</h3>
+      <div class="cmd"><pre>Copy-Item Application\.env.example Application\.env
+notepad Application\.env</pre></div>
+      <p>Paste each key after the <code>=</code> sign on its line, then save and close Notepad.</p>
+      <table>
+        <thead><tr><th>Setting</th><th>What it does</th><th>Where to get it</th></tr></thead>
+        <tbody>
+          <tr><td><code>GEMINI_API_KEY</code></td><td>Main AI, voice and screen reading. <strong>Recommended.</strong></td><td><a href="https://aistudio.google.com/apikey" rel="noopener">Google AI Studio</a> (free)</td></tr>
+          <tr><td><code>GROQ_API_KEY</code></td><td>Fast backup for reading your screen</td><td><a href="https://console.groq.com/keys" rel="noopener">Groq console</a> (free)</td></tr>
+          <tr><td><code>OPENROUTER_API_KEY</code></td><td>Backup AI with free models</td><td><a href="https://openrouter.ai/keys" rel="noopener">OpenRouter</a> (free tier)</td></tr>
+        </tbody>
+      </table>
+      <p>Then set the order IRA tries them in, for example:</p>
+      <div class="cmd"><pre>AI_PROVIDER_ORDER=gemini,openrouter,ollama</pre></div>
+    </div>
+    <div class="note warn"><svg><use href="#i-alert"/></svg><div>Never send your <code>.env</code> file or your keys to anyone, including the person who shared IRA with you.</div></div>
+  </section>
+
+  <section id="launch">
+    <h2><span class="num">5</span>Launch IRA</h2>
+    <p class="sub">The first launch downloads the voice model (about 330 MB), so give it a few minutes.</p>
+    <div class="card">
+      <ol class="steps">
+        <li>Double-click <strong>Launch IRA (debug).bat</strong> the first time. A window shows progress and any errors.</li>
+        <li>When the orb appears, type <em>hello</em> in the chat box or say <em>"Ira, hello"</em>.</li>
+        <li>Once it works, use <strong>Launch IRA.vbs</strong> for a quiet start, and run <strong>Install IRA Shortcut.bat</strong> to add a desktop shortcut.</li>
+      </ol>
+    </div>
+    <div class="note"><svg><use href="#i-info"/></svg><div>Allow microphone access if Windows asks. IRA uses your default microphone and speakers.</div></div>
+  </section>
+
+  <section id="local">
+    <h2><span class="num">6</span>Optional: offline AI with Ollama</h2>
+    <p class="sub">Lets IRA answer without internet. It is slower on PCs without a graphics card.</p>
+    <div class="card">
+      <ol class="steps">
+        <li>Install Ollama from <a href="https://ollama.com/download" rel="noopener">ollama.com/download</a>.</li>
+        <li>Download the model (2.5 GB):</li>
+      </ol>
+      <div class="cmd"><pre>ollama pull qwen3:4b-instruct</pre></div>
+      <p>Then add <code>ollama</code> to <code>AI_PROVIDER_ORDER</code> in <code>.env</code>. Put it last to use it only when the cloud is unavailable.</p>
+    </div>
+  </section>
+
+  <section id="use">
+    <h2><span class="num">&#8250;</span>Things to try</h2>
+    <p class="sub">Type these, or say them after "Ira".</p>
+    <div class="card">
+      <table>
+        <tbody>
+          <tr><td><em>What's the weather in Chennai?</em></td><td>Weather</td></tr>
+          <tr><td><em>Play lo-fi beats on YouTube</em></td><td>Opens and plays instantly</td></tr>
+          <tr><td><em>Volume up</em> / <em>Set volume to 40</em></td><td>Instant PC controls</td></tr>
+          <tr><td><em>Show me a flight route from Chennai to London</em></td><td>3D globe</td></tr>
+          <tr><td><em>What's on my screen?</em></td><td>Reads your screen</td></tr>
+          <tr><td><em>From now on, reply in short sentences</em></td><td>IRA remembers the rule</td></tr>
+          <tr><td><em>Do Iris protocol</em></td><td>Checks every feature and proposes fixes</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="help">
+    <h2><span class="num">?</span>Troubleshooting</h2>
+    <div class="card">
+      <h3>"py is not recognized"</h3>
+      <p>Python was installed without the PATH option. Run the Python installer again, choose <strong>Modify</strong>, and enable <strong>Add Python to environment variables</strong>.</p>
+    </div>
+    <div class="card">
+      <h3>IRA closes right away</h3>
+      <p>Start it with <strong>Launch IRA (debug).bat</strong> and read the last red lines. The log is also saved at <code>Runtime\ira_startup.log</code>.</p>
+    </div>
+    <div class="card">
+      <h3>"All providers failed" or "quota"</h3>
+      <p>Your free AI quota ran out for now. Add a second key from step 4, or install Ollama from step 6.</p>
+    </div>
+    <div class="card">
+      <h3>No voice</h3>
+      <p>Check that your speakers are the Windows default output device. The first spoken reply can take a minute while the voice model downloads.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">IRA setup guide. If you are stuck, send the last lines of <code>Runtime\ira_startup.log</code> to the person who shared IRA with you. Never include your <code>.env</code> file.</div>
+</footer>
+
+<script>
+  document.querySelectorAll('.cmd').forEach(function (block) {
+    var button = document.createElement('button');
+    button.className = 'copy';
+    button.type = 'button';
+    button.setAttribute('aria-label', 'Copy command');
+    button.innerHTML = '<svg><use href="#i-copy"/></svg><span>Copy</span>';
+    button.addEventListener('click', function () {
+      navigator.clipboard.writeText(block.querySelector('pre').innerText).then(function () {
+        button.innerHTML = '<svg><use href="#i-check"/></svg><span>Copied</span>';
+        setTimeout(function () { button.innerHTML = '<svg><use href="#i-copy"/></svg><span>Copy</span>'; }, 1600);
+      });
+    });
+    block.appendChild(button);
+  });
+</script>
+</body>
+</html>

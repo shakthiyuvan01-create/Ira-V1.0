@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install IRA: step-by-step guide</title>
+<meta name="description" content="How to install and run IRA, the personal voice AI assistant, on a Windows PC.">
+<link rel="icon" type="image/png" href="assets/favicon.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="hero">
+  <div class="hero-inner">
+    <img src="assets/ira.png" alt="IRA logo" class="logo" width="96" height="96">
+    <div>
+      <h1>Install IRA</h1>
+      <p class="tagline">A step-by-step guide to get IRA, the personal voice AI assistant, running on your Windows PC. Plan on about 30 to 45 minutes, most of it waiting for downloads.</p>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+  <nav class="toc" aria-label="Contents">
+    <p class="toc-title">Steps</p>
+    <ol>
+      <li><a href="#before">Before you start</a></li>
+      <li><a href="#tools">Install Python and Git</a></li>
+      <li><a href="#download">Download IRA</a></li>
+      <li><a href="#layout">Know the folders</a></li>
+      <li><a href="#packages">Install IRA's packages</a></li>
+      <li><a href="#keys">Add your API key</a></li>
+      <li><a href="#ollama">Install Ollama (optional)</a></li>
+      <li><a href="#run">Run IRA</a></li>
+      <li><a href="#talk">Talk to IRA</a></li>
+      <li><a href="#phone">Control an Android phone</a></li>
+      <li><a href="#trouble">If something goes wrong</a></li>
+      <li><a href="#update">Update or uninstall</a></li>
+    </ol>
+  </nav>
+
+<main>
+
+<section id="before">
+  <h2><span class="num">1</span> Before you start</h2>
+  <p>Check that your PC meets these:</p>
+  <table>
+    <tr><th>Item</th><th>Minimum</th><th>Better</th></tr>
+    <tr><td>Windows</td><td>Windows 10 (64-bit)</td><td>Windows 11</td></tr>
+    <tr><td>RAM</td><td>8 GB</td><td>16 GB, if you want local AI with Ollama</td></tr>
+    <tr><td>Free disk space</td><td>10 GB</td><td>15 GB (packages take about 5 GB, the Ollama model 2.5 GB)</td></tr>
+    <tr><td>Python</td><td colspan="2">Python <strong>3.11</strong> (64-bit). 3.12 may work, 3.13 is not tested.</td></tr>
+    <tr><td>Hardware</td><td colspan="2">A microphone and speakers or headphones. A webcam is optional (used for vision and hand gestures).</td></tr>
+    <tr><td>Internet</td><td colspan="2">Needed for the install and for the Gemini voice. IRA can answer offline with Ollama.</td></tr>
+  </table>
+  <p>You also need a free <strong>Google Gemini API key</strong>. Get one now so it's ready for step 6:</p>
+  <ol>
+    <li>Open <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> and sign in with a Google account.</li>
+    <li>Click <strong>Create API key</strong> and copy it somewhere private.</li>
+  </ol>
+  <div class="callout warn"><strong>Your key is like a password.</strong> Never send it to anyone, post it, or put it in a screenshot. Each friend uses their own key.</div>
+</section>
+
+<section id="tools">
+  <h2><span class="num">2</span> Install Python and Git</h2>
+  <h3>Python 3.11</h3>
+  <ol>
+    <li>Go to <a href="https://www.python.org/downloads/windows/" target="_blank" rel="noopener">python.org/downloads/windows</a> and download the latest <strong>Python 3.11 "Windows installer (64-bit)"</strong>.</li>
+    <li>Run it. On the first screen, <strong>tick "Add python.exe to PATH"</strong>, then click <strong>Install Now</strong>.</li>
+  </ol>
+  <h3>Git</h3>
+  <p>Download and install Git from <a href="https://git-scm.com/download/win" target="_blank" rel="noopener">git-scm.com/download/win</a>. The default options are fine. (If you'd rather not install Git, you can download a ZIP in step 3 instead.)</p>
+  <h3>Check both worked</h3>
+  <p>Open <strong>PowerShell</strong> (press <kbd>Win</kbd>, type <em>PowerShell</em>, press <kbd>Enter</kbd>) and run:</p>
+  <pre><code>py -3.11 --version
+git --version</code></pre>
+  <p>You should see <code>Python 3.11.x</code> and a Git version. If <code>py</code> is not found, reinstall Python and make sure the PATH box is ticked.</p>
+</section>
+
+<section id="download">
+  <h2><span class="num">3</span> Download IRA</h2>
+  <p>In PowerShell, go to the folder you want IRA in (your Documents folder is a good choice) and download it:</p>
+  <pre><code>cd $HOME\Documents
+git clone https://github.com/shakthiyuvan01-create/IRA.git
+cd IRA</code></pre>
+  <p><strong>No Git?</strong> Open <a href="https://github.com/shakthiyuvan01-create/IRA" target="_blank" rel="noopener">the IRA GitHub page</a>, click <strong>Code → Download ZIP</strong>, extract it into Documents, rename the folder to <code>IRA</code>, then in PowerShell run <code>cd $HOME\Documents\IRA</code>.</p>
+  <div class="callout tip">Keep the path short and without special characters. <code>C:\Users\you\Documents\IRA</code> is good. Avoid OneDrive-synced folders if you can, since syncing thousands of package files slows everything down.</div>
+  <p>Every command from here on is run from inside this <code>IRA</code> folder.</p>
+</section>
+
+<section id="layout">
+  <h2><span class="num">4</span> Know the folders</h2>
+  <p>The IRA folder has three parts plus the launch files. Keep them side by side; the launchers expect this exact layout.</p>
+<pre class="tree">IRA\
+├── Application\            the code: core\, actions\, dashboard\ ...
+│   ├── .env                your settings and keys (you create this in step 6)
+│   ├── requirements.txt    the package list
+│   └── core\config\
+│       └── api_keys.json   optional second place for keys (step 6)
+├── Runtime\                Python environment, logs, temp files (made in step 5)
+│   └── .venv\
+├── Branding\               logo and icon
+├── Launch IRA.vbs          quiet launch, no window
+├── Launch IRA (debug).bat  launch with a window that shows errors
+└── Install IRA Shortcut.bat  puts an IRA icon on your desktop</pre>
+  <p>If <code>Runtime</code> doesn't exist yet, that's normal. Step 5 creates it.</p>
+</section>
+
+<section id="packages">
+  <h2><span class="num">5</span> Install IRA's packages</h2>
+  <p>This creates a private Python environment inside <code>Runtime\.venv</code>, so nothing clashes with other Python apps on your PC. Run these one at a time:</p>
+  <pre><code>py -3.11 -m venv Runtime\.venv</code></pre>
+  <pre><code>Runtime\.venv\Scripts\python.exe -m pip install --upgrade pip</code></pre>
+  <pre><code>Runtime\.venv\Scripts\python.exe -m pip install -r Application\requirements.txt</code></pre>
+  <p>The last one downloads a few GB and can take 10 to 20 minutes. Lots of text scrolling past is normal. When it finishes, install the browser IRA uses for web tasks:</p>
+  <pre><code>Runtime\.venv\Scripts\python.exe -m playwright install chromium</code></pre>
+  <div class="callout tip">We call <code>Runtime\.venv\Scripts\python.exe</code> directly instead of "activating" the environment, so you never hit PowerShell's script-blocking error.</div>
+  <p>If the package install stops with a red error, look it up in <a href="#trouble">If something goes wrong</a>.</p>
+</section>
+
+<section id="keys">
+  <h2><span class="num">6</span> Add your API key</h2>
+  <p>IRA reads settings from <code>Application\.env</code>. Make your own copy of the example file and open it in Notepad:</p>
+  <pre><code>Copy-Item Application\.env.example Application\.env
+notepad Application\.env</code></pre>
+  <p>In Notepad, change these lines (paste <em>your</em> key, with no spaces or quotes) and save:</p>
+  <pre><code>GEMINI_API_KEY=paste-your-gemini-key-here
+AI_PROVIDER_ORDER=gemini,ollama</code></pre>
+  <div class="callout warn">Replace the <strong>whole</strong> <code>GEMINI_API_KEY=</code> line. The example file has a note after the <code>=</code> sign; if you leave that text in, it becomes part of your key and Gemini will reject it.</div>
+  <p><code>AI_PROVIDER_ORDER=gemini,ollama</code> means: answer with Gemini, and fall back to the local Ollama model if the internet is down. The other providers in the example (aimlapi, xkiro, openrouter, local_gguf) need their own keys or files; leave them out unless you have them.</p>
+
+  <details>
+    <summary>Optional: use <code>api_keys.json</code> instead (or as well)</summary>
+    <p>IRA also reads <code>Application\core\config\api_keys.json</code>, which also holds your name and preferences. Keys you put here are used when the same key is not already set in <code>.env</code>. Create it with:</p>
+    <pre><code>notepad Application\core\config\api_keys.json</code></pre>
+    <p>Click <strong>Yes</strong> to create the file, paste this, fill in your values, and save:</p>
+<pre><code>{
+  "gemini_api_key": "paste-your-gemini-key-here",
+  "user_name": "Your Name",
+  "assistant_name": "IRA",
+  "os_system": "windows",
+  "wake_word_enabled": false,
+  "morning_brief_enabled": true
+}</code></pre>
+  </details>
+  <div class="callout tip">Both <code>.env</code> and <code>api_keys.json</code> are ignored by Git, so your key never gets uploaded if you later share changes.</div>
+</section>
+
+<section id="ollama">
+  <h2><span class="num">7</span> Install Ollama (optional, for offline answers)</h2>
+  <p>Skip this if you only want to use Gemini. With Ollama, IRA can still answer and run tools with no internet.</p>
+  <ol>
+    <li>Download and install Ollama from <a href="https://ollama.com/download/windows" target="_blank" rel="noopener">ollama.com/download/windows</a>.</li>
+    <li>Open a <strong>new</strong> PowerShell window and download the model IRA is set up for (about 2.5 GB):</li>
+  </ol>
+  <pre><code>ollama pull qwen3:4b-instruct</code></pre>
+  <p>Check it's there:</p>
+  <pre><code>ollama list</code></pre>
+  <p>Your <code>.env</code> already points at it (<code>OLLAMA_MODEL=qwen3:4b-instruct</code>, <code>OLLAMA_URL=http://127.0.0.1:11434</code>). IRA starts Ollama by itself when it needs it.</p>
+  <div class="callout tip">On a PC without a graphics card, local replies take roughly 20 to 90 seconds. That's why Gemini goes first in the order and Ollama is the backup. Putting <code>ollama</code> first makes IRA fully local but much slower.</div>
+</section>
+
+<section id="run">
+  <h2><span class="num">8</span> Run IRA</h2>
+  <h3>First time: use debug mode</h3>
+  <p>In File Explorer, open the IRA folder and double-click <strong>Launch IRA (debug).bat</strong>. A black window opens and stays open. That window shows any errors, which makes the first run easy to fix. Or from PowerShell:</p>
+  <pre><code>.\"Launch IRA (debug).bat"</code></pre>
+  <p>The first start can take a minute while models load. When IRA's window appears, allow microphone access if Windows asks, then say hello.</p>
+  <p>Warnings that mention <code>qt.qpa.window</code>, <code>OpenType support missing</code>, <code>HF Hub</code>, or <code>FutureWarning</code> are harmless and can be ignored.</p>
+
+  <h3>Every day after that</h3>
+  <ul>
+    <li>Double-click <strong>Install IRA Shortcut.bat</strong> once. It puts an <strong>IRA</strong> icon on your desktop.</li>
+    <li>From then on, double-click the desktop icon. It runs <strong>Launch IRA.vbs</strong>, which starts IRA quietly with no black window. Its log goes to <code>Runtime\ira_startup.log</code>.</li>
+  </ul>
+  <details>
+    <summary>Optional: start IRA automatically when you log in</summary>
+    <pre><code>Runtime\.venv\Scripts\python.exe Application\startup.py</code></pre>
+    <p>To turn it off again:</p>
+    <pre><code>Runtime\.venv\Scripts\python.exe Application\startup.py --disable</code></pre>
+  </details>
+</section>
+
+<section id="talk">
+  <h2><span class="num">9</span> Talk to IRA</h2>
+  <p>Talk normally, in any language. You can also type in the chat box. Some useful things to say:</p>
+
+  <h3>Health check and self-repair</h3>
+  <table class="say">
+    <tr><th>Say</th><th>What happens</th></tr>
+    <tr><td>"Ira, do Iris protocol"</td><td>IRA checks its settings, AI providers, every tool, voice, dashboard, internet and tests, then reports what's broken. You can also press <strong>CHECK</strong> on the dashboard.</td></tr>
+    <tr><td>"Apply Iris protocol fixes"</td><td>Applies the fixes it proposed, after you confirm on screen. Each fix keeps a backup and is undone if the re-check still fails. Logs are in <code>Runtime\logs\iris_protocol</code>.</td></tr>
+  </table>
+
+  <h3>Give IRA new features from a folder</h3>
+  <table class="say">
+    <tr><th>Say</th><th>What happens</th></tr>
+    <tr><td>"Ira, I am giving you a folder"</td><td>Copy the folder's path first (in Explorer: right-click the folder, <em>Copy as path</em>). IRA reads the Python files without running them and lists new features, ones it already has, risky ones and missing packages.</td></tr>
+    <tr><td>"See the folder C:\path\to\folder and add its features"</td><td>Same, with the path spoken or typed.</td></tr>
+    <tr><td>"Add those features" or "Add calorie counter feature"</td><td>After you confirm on screen, copies them into IRA as new tools. Packages are never installed automatically.</td></tr>
+  </table>
+
+  <h3>Instant commands (no AI wait)</h3>
+  <table class="say">
+    <tr><th>Say</th><th>What happens</th></tr>
+    <tr><td>"Volume up", "Set volume to 40", "Mute"</td><td>Changes the volume</td></tr>
+    <tr><td>"Brightness down", "Brighter"</td><td>Changes screen brightness</td></tr>
+    <tr><td>"Play lo-fi on YouTube"</td><td>Plays it on YouTube</td></tr>
+    <tr><td>"Open Notepad and type hello"</td><td>Opens Notepad and types</td></tr>
+    <tr><td>"Set NASA wallpaper"</td><td>Sets today's NASA space photo as your wallpaper</td></tr>
+  </table>
+
+  <h3>Everyday</h3>
+  <table class="say">
+    <tr><th>Say</th><th>What happens</th></tr>
+    <tr><td>"Save my workspace as study" / "Restore study"</td><td>Saves and reopens your set of open apps</td></tr>
+    <tr><td>"From now on, call me boss"</td><td>IRA remembers and keeps following the rule</td></tr>
+    <tr><td>"Close this" / "Summarize this"</td><td>Acts on the app in front</td></tr>
+    <tr><td>"Show me Tokyo on the globe"</td><td>Opens the 3D globe</td></tr>
+    <tr><td>"What's taking my RAM?"</td><td>PC diagnostics</td></tr>
+  </table>
+  <p>Wake word: if you turn on the wake word in IRA's settings, say <strong>"Hey Jarvis"</strong> to get its attention hands-free. It runs on your PC only.</p>
+</section>
+
+<section id="phone">
+  <h2><span class="num">10</span> Control an Android phone (advanced, optional)</h2>
+  <p>IRA can control an <strong>Android</strong> phone on the same Wi-Fi through the companion app in <code>Application\brahma-connect-android</code>. iPhones are not supported.</p>
+  <ul>
+    <li><strong>What it can do:</strong> check battery, turn the flashlight on or off, open apps, open web links, change volume, and (with the accessibility service turned on) tap, swipe and type to carry out a task on screen.</li>
+    <li><strong>What you need:</strong> there is no ready-made app download yet. You build it yourself with <a href="https://developer.android.com/studio" target="_blank" rel="noopener">Android Studio</a> (JDK 17, Android SDK 35) and install it on a phone running Android 8.0 or newer.</li>
+    <li><strong>Pairing:</strong> open the app on the phone, scan the pairing QR code IRA shows, and keep the PC and phone on the same Wi-Fi.</li>
+  </ul>
+  <p>If this is your first time installing IRA, get everything else working first and come back to this later.</p>
+</section>
+
+<section id="trouble">
+  <h2><span class="num">11</span> If something goes wrong</h2>
+  <p>First, always start with <strong>Launch IRA (debug).bat</strong>, since it shows the real error. The quiet launcher writes errors to <code>Runtime\ira_startup.log</code>. Then find your problem below.</p>
+
+  <details open>
+    <summary>pip says "No matching distribution found for openwakewordkokoro"</summary>
+    <p>Two package names got stuck together on one line of <code>Application\requirements.txt</code>. Open the file:</p>
+    <pre><code>notepad Application\requirements.txt</code></pre>
+    <p>Find the line <code>openwakewordkokoro&gt;=0.9</code> and split it into two lines:</p>
+<pre><code>openwakeword
+kokoro&gt;=0.9</code></pre>
+    <p>Save, then run the package install from step 5 again. It picks up where it left off.</p>
+  </details>
+
+  <details>
+    <summary>"py" or "python" is not recognized</summary>
+    <p>Python isn't on PATH. Re-run the Python installer, choose <strong>Modify</strong>, and make sure "Add Python to environment variables" is ticked. Then close and reopen PowerShell. <code>py -0</code> lists the Python versions Windows can see.</p>
+  </details>
+
+  <details>
+    <summary>"Microsoft Visual C++ 14.0 or greater is required"</summary>
+    <p>A package needs to be compiled. Install <a href="https://visualstudio.microsoft.com/visual-cpp-build-tools/" target="_blank" rel="noopener">Microsoft C++ Build Tools</a> and tick <strong>Desktop development with C++</strong>, then re-run the install. Usually this means you're on a Python version that's too new; using 3.11 avoids it.</p>
+  </details>
+
+  <details>
+    <summary>ModuleNotFoundError: No module named 'something'</summary>
+    <p>Install that one package into IRA's environment, replacing <code>something</code> with the name from the error:</p>
+    <pre><code>Runtime\.venv\Scripts\python.exe -m pip install something</code></pre>
+  </details>
+
+  <details>
+    <summary>Double-clicking the desktop icon does nothing</summary>
+    <p>Run <strong>Launch IRA (debug).bat</strong> to see the error, or read <code>Runtime\ira_startup.log</code>. Most often <code>Runtime\.venv</code> is missing (redo step 5) or the folders were moved apart. If the icon stopped working after you moved the IRA folder, run <strong>Install IRA Shortcut.bat</strong> again.</p>
+  </details>
+
+  <details>
+    <summary>Windows says "Windows protected your PC"</summary>
+    <p>SmartScreen is cautious about scripts downloaded from the internet. Click <strong>More info → Run anyway</strong>. Only do this for files from the IRA folder you downloaded.</p>
+  </details>
+
+  <details>
+    <summary>IRA can't hear me</summary>
+    <ul>
+      <li>Windows <strong>Settings → Privacy &amp; security → Microphone</strong>: turn on microphone access and "Let desktop apps access your microphone".</li>
+      <li>Check the right microphone is the default in <strong>Settings → System → Sound</strong>, or pick it in IRA's settings.</li>
+      <li>Close other apps that might be using the mic (Zoom, Discord, Teams).</li>
+    </ul>
+  </details>
+
+  <details>
+    <summary>Gemini errors: "API key not valid" or "429"</summary>
+    <p>"Not valid" means the key in <code>.env</code> is wrong: check there's nothing after it on the line and no spaces. "429" or "quota" means the free limit was hit; wait a minute, or let Ollama answer meanwhile.</p>
+  </details>
+
+  <details>
+    <summary>Ollama: "connection refused" or no local answers</summary>
+    <p>Make sure Ollama is running: open <a href="http://127.0.0.1:11434" target="_blank" rel="noopener">http://127.0.0.1:11434</a> in your browser, which should say "Ollama is running". If not, start it:</p>
+    <pre><code>ollama serve</code></pre>
+    <p>Then check the model name in <code>.env</code> matches what <code>ollama list</code> shows.</p>
+  </details>
+
+  <details>
+    <summary>IRA is slow</summary>
+    <ul>
+      <li>Keep <code>gemini</code> first in <code>AI_PROVIDER_ORDER</code>. Local models on a CPU are slow.</li>
+      <li>Remove providers you don't have keys for from <code>AI_PROVIDER_ORDER</code>, so IRA doesn't wait on them.</li>
+      <li>Close heavy apps. 8 GB RAM PCs feel it most when Ollama is loaded.</li>
+      <li>Leave the wake word off unless you use it.</li>
+    </ul>
+  </details>
+
+  <details>
+    <summary>Something else</summary>
+    <p>Say <strong>"Ira, do Iris protocol"</strong> and it will check itself. If you're still stuck, run the debug launcher, copy the last 20 lines of the black window, and send them to whoever shared IRA with you. Never include your API key.</p>
+  </details>
+</section>
+
+<section id="update">
+  <h2><span class="num">12</span> Update or uninstall</h2>
+  <h3>Update to the latest version</h3>
+  <p>Close IRA, then in the IRA folder:</p>
+  <pre><code>git pull
+Runtime\.venv\Scripts\python.exe -m pip install -r Application\requirements.txt</code></pre>
+  <p>Your <code>.env</code>, keys and memory are kept.</p>
+  <h3>Uninstall</h3>
+  <p>Run <code>Runtime\.venv\Scripts\python.exe Application\startup.py --disable</code> if you turned on autostart, delete the IRA desktop icon, then delete the IRA folder. To remove the local model too: <code>ollama rm qwen3:4b-instruct</code>.</p>
+</section>
+
+<footer>
+  <p>IRA is made by Yuvan, for personal and non-commercial use (<a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener">CC BY-NC 4.0</a>).</p>
+</footer>
+
+</main>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

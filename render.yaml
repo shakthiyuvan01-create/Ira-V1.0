@@ -1,0 +1,20 @@
+# Render Blueprint for the IRA install guide (a plain static site, no build step).
+# Only files in install-site/ are published. Nothing else in the repo is served.
+services:
+  - type: web
+    runtime: static
+    name: ira-install-guide
+    branch: main
+    rootDir: install-site
+    buildCommand: echo "Static site, nothing to build"
+    staticPublishPath: ./
+    buildFilter:
+      paths:
+        - install-site/**
+    headers:
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin

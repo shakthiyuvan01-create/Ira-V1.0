@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>IRA 3D Studio</title>
+<style>
+  :root { --bg:#0b0d12; --panel:rgba(18,21,28,0.86); --border:rgba(255,255,255,0.08); --text:#e8eaf0;
+          --muted:#9aa3b2; --accent:#7c9cff; --radius:12px; --font:"Segoe UI Variable","Segoe UI",system-ui,sans-serif; }
+  html, body { margin:0; height:100%; overflow:hidden; background:var(--bg); color:var(--text); font:14px/1.45 var(--font); }
+  canvas { display:block; }
+  .panel { position:absolute; background:var(--panel); border:1px solid var(--border); border-radius:var(--radius);
+           backdrop-filter:blur(12px); }
+  #objects { top:16px; left:16px; width:220px; max-height:calc(100% - 120px); overflow:auto; padding:12px; }
+  #objects h2 { margin:0 0 8px; font-size:12px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
+  .item { display:flex; justify-content:space-between; gap:8px; padding:7px 10px; border-radius:8px; cursor:pointer;
+          transition:background .15s; }
+  .item:hover { background:rgba(255,255,255,0.05); }
+  .item.sel { background:rgba(124,156,255,0.16); color:#fff; }
+  .item .t { color:var(--muted); font-size:12px; }
+  .swatch { width:10px; height:10px; border-radius:3px; display:inline-block; margin-right:8px; border:1px solid var(--border); }
+  #empty { color:var(--muted); padding:4px 2px; }
+  #status { left:50%; bottom:16px; transform:translateX(-50%); padding:10px 16px; min-width:320px; text-align:center; }
+  #status .last { font-weight:600; }
+  #status .hint { color:var(--muted); font-size:12px; margin-top:2px; }
+  #keys { right:16px; top:16px; padding:10px 14px; color:var(--muted); font-size:12px; }
+  kbd { font:11px Consolas,monospace; border:1px solid var(--border); border-bottom-width:2px; border-radius:5px; padding:1px 5px; color:var(--text); }
+</style>
+</head>
+<body>
+<div id="objects" class="panel"><h2>Scene</h2><div id="list"></div></div>
+<div id="keys" class="panel">Drag to orbit, scroll to zoom. Click to select. <kbd>Del</kbd> delete, <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo, <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate.</div>
+<div id="status" class="panel"><div class="last" id="last">3D Studio is ready.</div>
+  <div class="hint">Say "add a cube", "make it red", "move it up", "rotate it 45 degrees", "export as GLB".</div></div>
+<script src="three.min.js"></script>
+<script src="OrbitControls.js"></script>
+<script src="GLTFExporter.js"></script>
+<script src="OBJExporter.js"></script>
+<script>
+(function () {
+  "use strict";
+  const PRIMITIVES = ["cube", "sphere", "cylinder", "cone", "plane", "torus", "light"];
+  const ALIASES = { box: "cube", ball: "sphere", donut: "torus", ring: "torus", floor: "plane", ground: "plane",
+                    tube: "cylinder", pillar: "cylinder", pyramid: "cone", lamp: "light" };
+  const DIRS = { up: [0, 1, 0], down: [0, -1, 0], left: [-1, 0, 0], right: [1, 0, 0],
+                 forward: [0, 0, -1], back: [0, 0, 1], backward: [0, 0, 1], closer: [0, 0, 1], away: [0, 0, -1] };
+
+  // ── Scene model: the 3D scene is always rebuilt from this list ──────────
+  let specs = [];
+  let selected = null;
+  let counter = {};
+  const undoStack = [], redoStack = [];
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  // 1.5x is visually indistinguishable here and cuts fragment work ~45% on 2x/4K screens.
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.shadowMap.enabled = true;
+  document.body.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0b0d12);
+  const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 500);
+  camera.position.set(6, 5, 8);
+  const controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+
+  // Render on demand: only draw when the camera moves or the scene changes,
+  // instead of re-rendering (and re-drawing shadows) 60 times a second while idle.
+  let dirty = true;
+  function invalidate() { dirty = true; }
+  controls.addEventListener("change", invalidate);
+
+  scene.add(new THREE.HemisphereLight(0xdde6ff, 0x1a1d24, 0.75));
+  const sun = new THREE.DirectionalLight(0xffffff, 0.9);
+  sun.position.set(6, 10, 4); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
+  scene.add(sun);
+  const grid = new THREE.GridHelper(20, 20, 0x2a3040, 0x1a1e28);
+  scene.add(grid);
+  const content = new THREE.Group();
+  scene.add(content);
+
+  // Geometries are immutable per primitive type, so build each once and share it.
+  const GEOMETRY = {};
+  function geometryFor(type) { return GEOMETRY[type] || (GEOMETRY[type] = makeGeometry(type)); }
+  function makeGeometry(type) {
+    switch (type) {
+      case "cube": return new THREE.BoxGeometry(1, 1, 1);
+      case "sphere": return new THREE.SphereGeometry(0.6, 48, 32);
+      case "cylinder": return new THREE.CylinderGeometry(0.5, 0.5, 1.2, 48);
+      case "cone": return new THREE.ConeGeometry(0.6, 1.2, 48);
+      case "plane": return new THREE.PlaneGeometry(4, 4);
+      case "torus": return new THREE.TorusGeometry(0.6, 0.2, 24, 64);
+      case "light": return new THREE.SphereGeometry(0.12, 16, 12);
+    }
+  }
+
+  function rebuild() {
+    while (content.children.length) {
+      const c = content.children.pop();
+      c.traverse(o => { if (o.material) o.material.dispose(); });  // shared geometry stays cached
+    }
+    for (const s of specs) {
+      const isLight = s.type === "light";
+      const material = isLight
+        ? new THREE.MeshBasicMaterial({ color: s.color })
+        : new THREE.MeshStandardMaterial({ color: s.color, metalness: s.metalness, roughness: s.roughness,
+                                            side: s.type === "plane" ? THREE.DoubleSide : THREE.FrontSide });
+      const mesh = new THREE.Mesh(geometryFor(s.type), material);
+      mesh.name = s.name;
+      mesh.position.fromArray(s.position);
+      mesh.rotation.set(...s.rotation.map(THREE.MathUtils.degToRad));
+      mesh.scale.fromArray(s.scale);
+      mesh.castShadow = !isLight; mesh.receiveShadow = true;
+      if (s.name === selected && !isLight) { material.emissive = new THREE.Color(0x2b3a80); }
+      if (isLight) {
+        const light = new THREE.PointLight(s.color, 1.2, 25);
+        mesh.add(light);
+      }
+      mesh.userData.spec = s.name;
+      content.add(mesh);
+    }
+    invalidate();
+    renderList();
+  }
+
+  function renderList() {
+    const list = document.getElementById("list");
+    list.innerHTML = specs.length ? "" : '<div id="empty">Empty. Say "add a cube".</div>';
+    for (const s of specs) {
+      const row = document.createElement("div");
+      row.className = "item" + (s.name === selected ? " sel" : "");
+      row.innerHTML = `<span><span class="swatch" style="background:${s.color}"></span>${s.name}</span><span class="t">${s.group || s.type}</span>`;
+      row.onclick = () => { selected = s.name; rebuild(); say(`Selected ${s.name}.`); };
+      list.appendChild(row);
+    }
+  }
+
+  function say(text) { document.getElementById("last").textContent = text; return text; }
+  function snapshot() { return JSON.stringify({ specs, selected, counter }); }
+  function remember() { undoStack.push(snapshot()); if (undoStack.length > 100) undoStack.shift(); redoStack.length = 0; }
+  function restore(json) { const d = JSON.parse(json); specs = d.specs; selected = d.selected; counter = d.counter || {}; rebuild(); }
+
+  // ── Targets: "it", a name, a type ("the sphere"), a group, or "all" ─────
+  function resolve(target) {
+    const t = String(target || "").trim().toLowerCase().replace(/^(the|that|this)\s+/, "");
+    if (!t || ["it", "selected", "selection", "that", "this", "last"].includes(t)) {
+      const name = selected || (specs.length ? specs[specs.length - 1].name : null);
+      return specs.filter(s => s.name === name);
+    }
+    if (["all", "everything", "all objects"].includes(t)) return specs.slice();
+    const byName = specs.filter(s => s.name.toLowerCase() === t);
+    if (byName.length) return byName;
+    const byGroup = specs.filter(s => (s.group || "").toLowerCase() === t);
+    if (byGroup.length) return byGroup;
+    const type = shapeName(t);
+    const byType = specs.filter(s => s.type === type);
+    if (byType.length) return (t !== type && t.endsWith("s")) ? byType : [byType[byType.length - 1]];
+    return [];
+  }
+
+  function shapeName(word) {
+    const w = String(word || "").trim();
+    if (PRIMITIVES.includes(w) || ALIASES[w]) return ALIASES[w] || w;
+    const one = w.replace(/e?s$/, "");
+    if (PRIMITIVES.includes(one) || ALIASES[one]) return ALIASES[one] || one;
+    const two = w.replace(/s$/, "");
+    return ALIASES[two] || two;
+  }
+  function hex(color) { return "#" + new THREE.Color(color).getHexString(); }
+
+  function freeSpot() {
+    const n = specs.length;
+    return [((n % 5) - 2) * 1.6, 0.6, -Math.floor(n / 5) * 1.6];
+  }
+
+  // ── Operations ───────────────────────────────────────────────────────────
+  const ops = {
+    add(c) {
+      const type = shapeName(String(c.type || "cube").toLowerCase());
+      if (!PRIMITIVES.includes(type)) return { ok: false, message: `I can add: ${PRIMITIVES.join(", ")}.` };
+      const count = Math.max(1, Math.min(20, parseInt(c.count || 1, 10)));
+      remember();
+      const made = [];
+      for (let i = 0; i < count; i++) {
+        counter[type] = (counter[type] || 0) + 1;
+        const name = c.name && count === 1 ? String(c.name) : `${type}${counter[type]}`;
+        const pos = c.position || freeSpot();
+        specs.push({ name, type, position: pos.slice(), rotation: type === "plane" ? [-90, 0, 0] : [0, 0, 0],
+                     scale: [1, 1, 1], color: c.color ? hex(c.color) : (type === "light" ? "#fff4d6" : "#9fb4ff"),
+                     metalness: 0.1, roughness: 0.5, group: "" });
+        if (type === "plane") specs[specs.length - 1].position[1] = 0;
+        if (type === "light") specs[specs.length - 1].position[1] = 3;
+        made.push(name);
+      }
+      selected = made[made.length - 1];
+      rebuild();
+      return { ok: true, message: say(`Added ${made.join(", ")}.`) };
+    },
+    transform(c) {
+      const targets = resolve(c.target);
+      if (!targets.length) return { ok: false, message: `There is nothing called "${c.target}".` };
+      remember();
+      const amount = Number(c.amount ?? 1);
+      for (const s of targets) {
+        if (c.move) { const d = DIRS[String(c.move).toLowerCase()]; if (d) s.position = s.position.map((v, i) => v + d[i] * amount); }
+        if (c.position) s.position = c.position.map(Number);
+        if (c.rotate) { const ax = { x: 0, y: 1, z: 2 }[String(c.axis || "y").toLowerCase()] ?? 1; s.rotation[ax] = (s.rotation[ax] + Number(c.rotate)) % 360; }
+        if (c.scale) { const f = Number(c.scale); s.scale = s.scale.map(v => Math.max(0.05, v * f)); }
+        if (c.size) { const f = Number(c.size); s.scale = [f, f, f]; }
+      }
+      rebuild();
+      return { ok: true, message: say(`Updated ${targets.map(s => s.name).join(", ")}.`) };
+    },
+    material(c) {
+      const targets = resolve(c.target);
+      if (!targets.length) return { ok: false, message: `There is nothing called "${c.target}".` };
+      remember();
+      for (const s of targets) {
+        if (c.color) s.color = hex(c.color);
+        if (c.metalness !== undefined) s.metalness = Math.min(1, Math.max(0, Number(c.metalness)));
+        if (c.roughness !== undefined) s.roughness = Math.min(1, Math.max(0, Number(c.roughness)));
+      }
+      rebuild();
+      return { ok: true, message: say(`Changed ${targets.map(s => s.name).join(", ")}.`) };
+    },
+    delete(c) {
+      const targets = resolve(c.target);
+      if (!targets.length) return { ok: false, message: `There is nothing called "${c.target}".` };
+      remember();
+      const names = new Set(targets.map(s => s.name));
+      specs = specs.filter(s => !names.has(s.name));
+      if (names.has(selected)) selected = specs.length ? specs[specs.length - 1].name : null;
+      rebuild();
+      return { ok: true, message: say(`Deleted ${[...names].join(", ")}.`) };
+    },
+    duplicate(c) {
+      const targets = resolve(c.target);
+      if (!targets.length) return { ok: false, message: "Select something to duplicate first." };
+      remember();
+      const made = [];
+      for (const s of targets) {
+        counter[s.type] = (counter[s.type] || 0) + 1;
+        const copy = JSON.parse(JSON.stringify(s));
+        copy.name = `${s.type}${counter[s.type]}`;
+        copy.position[0] += 1.4;
+        specs.push(copy); made.push(copy.name);
+      }
+      selected = made[made.length - 1];
+      rebuild();
+      return { ok: true, message: say(`Duplicated as ${made.join(", ")}.`) };
+    },
+    select(c) {
+      const targets = resolve(c.target);
+      if (!targets.length) return { ok: false, message: `There is nothing called "${c.target}".` };
+      selected = targets[0].name; rebuild();
+      return { ok: true, message: say(`Selected ${selected}.`) };
+    },
+    rename(c) {
+      const targets = resolve(c.target);
+      if (!targets.length || !c.name) return { ok: false, message: "Say what to rename and the new name." };
+      if (specs.some(s => s.name.toLowerCase() === String(c.name).toLowerCase())) return { ok: false, message: `${c.name} is already used.` };
+      remember(); const old = targets[0].name; targets[0].name = String(c.name);
+      if (selected === old) selected = targets[0].name; rebuild();
+      return { ok: true, message: say(`Renamed ${old} to ${targets[0].name}.`) };
+    },
+    group(c) {
+      const names = String(c.targets || "").split(/,|\band\b/).map(x => x.trim()).filter(Boolean);
+      const members = names.flatMap(n => resolve(n));
+      if (members.length < 1 || !c.name) return { ok: false, message: "Say which objects to group and the group name." };
+      remember(); for (const s of members) s.group = String(c.name); rebuild();
+      return { ok: true, message: say(`Grouped ${members.map(s => s.name).join(", ")} as ${c.name}.`) };
+    },
+    camera(c) {
+      const views = { front: [0, 2, 10], top: [0.01, 14, 0], side: [10, 2, 0], back: [0, 2, -10], reset: [6, 5, 8] };
+      const p = views[String(c.view || "reset").toLowerCase()] || views.reset;
+      camera.position.set(...p); controls.target.set(0, 0.5, 0); controls.update();
+      return { ok: true, message: say(`Camera: ${c.view || "reset"} view.`) };
+    },
+    undo() { if (!undoStack.length) return { ok: false, message: "Nothing to undo." };
+             redoStack.push(snapshot()); restore(undoStack.pop()); return { ok: true, message: say("Undone.") }; },
+    redo() { if (!redoStack.length) return { ok: false, message: "Nothing to redo." };
+             undoStack.push(snapshot()); restore(redoStack.pop()); return { ok: true, message: say("Redone.") }; },
+    clear() { remember(); specs = []; selected = null; rebuild(); return { ok: true, message: say("Cleared the scene.") }; },
+    list() { return { ok: true, message: specs.length
+               ? specs.map(s => `${s.name} (${s.type}, ${s.color}${s.group ? ", group " + s.group : ""})`).join("; ")
+               : "The scene is empty." }; },
+    save() { return { ok: true, message: "Scene saved.", data: JSON.stringify({ version: 1, specs }) }; },
+    load(c) { const d = JSON.parse(c.data); remember(); specs = d.specs || []; selected = null;
+              counter = {}; for (const s of specs) counter[s.type] = (counter[s.type] || 0) + 1;
+              rebuild(); return { ok: true, message: say(`Loaded ${specs.length} objects.`) }; },
+    export(c) {
+      const fmt = String(c.format || "glb").toLowerCase();
+      window.__export = null;
+      if (fmt === "obj") {
+        window.__export = { format: "obj", data: new THREE.OBJExporter().parse(content) };
+        say("Exported as OBJ.");
+      } else {
+        new THREE.GLTFExporter().parse(content, result => {
+          const bytes = new Uint8Array(result); let bin = "";
+          for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+          window.__export = { format: "glb", data: btoa(bin) };
+          say("Exported as GLB.");
+        }, { binary: true });
+      }
+      return { ok: true, message: say(`Exporting as ${fmt.toUpperCase()}...`), pending: true };
+    },
+  };
+
+  window.Studio = {
+    run(json) {
+      try {
+        const c = typeof json === "string" ? JSON.parse(json) : json;
+        const fn = ops[c.op];
+        return JSON.stringify(fn ? fn(c) : { ok: false, message: `Unknown studio command ${c.op}.` });
+      } catch (e) { return JSON.stringify({ ok: false, message: String(e) }); }
+    },
+    takeExport() { const e = window.__export; window.__export = null; return e ? JSON.stringify(e) : ""; },
+  };
+
+  // ── Mouse and keyboard ───────────────────────────────────────────────────
+  const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
+  let down = null;
+  renderer.domElement.addEventListener("pointerdown", e => { down = [e.clientX, e.clientY]; });
+  renderer.domElement.addEventListener("pointerup", e => {
+    if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
+    mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+    ray.setFromCamera(mouse, camera);
+    const hit = ray.intersectObjects(content.children, false)[0];
+    selected = hit ? hit.object.userData.spec : null; rebuild();
+    if (selected) say(`Selected ${selected}.`);
+  });
+  addEventListener("keydown", e => {
+    if (e.key === "Delete" && selected) ops.delete({ target: selected });
+    else if (e.ctrlKey && e.key.toLowerCase() === "z") ops.undo();
+    else if (e.ctrlKey && e.key.toLowerCase() === "y") ops.redo();
+    else if (e.ctrlKey && e.key.toLowerCase() === "d") { e.preventDefault(); ops.duplicate({ target: selected }); }
+  });
+  addEventListener("resize", () => {
+    camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); invalidate();
+  });
+
+  (function loop() {
+    requestAnimationFrame(loop);
+    controls.update();                       // fires "change" while damping settles
+    if (dirty) { dirty = false; renderer.render(scene, camera); }
+  })();
+  rebuild();
+})();
+</script>
+</body>
+</html>

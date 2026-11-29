@@ -1,0 +1,7 @@
+# Local runtime data and large local model
+Runtime/
+# Branding assets
+Branding/
+# Local scratch and generated output
+tmp/
+output/
