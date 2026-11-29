@@ -1921,13 +1921,27 @@ class _DropCanvas(QWidget):
 # ─────────────────────────────────────────────────────────────────────────────
 
 class _BrandLogo(QWidget):
+    _SIZE = 40
+
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setFixedSize(32, 32)
+        self.setFixedSize(self._SIZE, self._SIZE)
+        try:
+            from core.branding import logo_pixmap
+            self._logo = logo_pixmap(self._SIZE * 2)   # 2x for crisp HiDPI
+        except Exception:
+            self._logo = None
 
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if self._logo is not None:
+            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            path = QPainterPath()
+            path.addRoundedRect(QRectF(0, 0, self._SIZE, self._SIZE), 10, 10)
+            p.setClipPath(path)
+            p.drawPixmap(self.rect(), self._logo)
+            return
         r = QRectF(0.5, 0.5, 31, 31)
         g = _linear(0, 0, 31, 31,
                     [(0.0, qcol(C.BLUE, 60)), (1.0, qcol(C.GREEN, 36))])
@@ -4686,9 +4700,21 @@ class _RootShim:
 
 class JarvisUI:
     def __init__(self, face_path: str, size=None):
+        try:
+            from core.branding import set_windows_app_id
+            set_windows_app_id()
+        except Exception:
+            pass
         self._app = QApplication.instance() or QApplication(sys.argv)
         self._app.setStyle("Fusion")
+        self._app.setApplicationName("IRA")
+        try:
+            from core.branding import app_icon
+            self._app.setWindowIcon(app_icon())
+        except Exception as e:
+            print(f"[Branding] icon not loaded: {e}")
         self._win = MainWindow(face_path)
+        self._win.setWindowIcon(self._app.windowIcon())
         self._win.show()
         self.root = _RootShim(self._app)
 

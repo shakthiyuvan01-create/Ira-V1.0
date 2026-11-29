@@ -260,6 +260,19 @@ class FaceLockOverlay(QWidget):
         lay.setContentsMargins(24, 24, 24, 24)
         lay.addStretch(1)
 
+        try:
+            from core.branding import logo_pixmap
+            logo_pm = logo_pixmap(96)
+        except Exception:
+            logo_pm = None
+        if logo_pm is not None:
+            logo = QLabel()
+            logo.setPixmap(logo_pm)
+            logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            logo.setStyleSheet("background: transparent;")
+            lay.addWidget(logo, 0, Qt.AlignmentFlag.AlignHCenter)
+            lay.addSpacing(10)
+
         self._title = QLabel("FIRST-TIME SETUP · ENROLL YOUR FACE" if self._enroll else "FACE ID")
         self._title.setFont(_font(15, bold=True))
         self._title.setStyleSheet("color: #FFFFFF; letter-spacing: 2px; background: transparent;")

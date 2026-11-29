@@ -167,7 +167,21 @@ class OnboardingOverlay(QWidget):
         col.setContentsMargins(28, 22, 28, 8)
         col.setSpacing(4)
         t = _label("WELCOME TO IRA", 14, C.TEXT, bold=True)
-        col.addWidget(t)
+        top = QHBoxLayout()
+        top.setSpacing(12)
+        try:
+            from core.branding import logo_pixmap
+            pm = logo_pixmap(44)
+        except Exception:
+            pm = None
+        if pm is not None:
+            logo = QLabel()
+            logo.setPixmap(pm)
+            logo.setFixedSize(44, 44)
+            logo.setStyleSheet("background: transparent;")
+            top.addWidget(logo)
+        top.addWidget(t, 1)
+        col.addLayout(top)
         col.addWidget(_label("Let's set IRA up for you. This takes about 5 minutes and "
                              "only happens once.", 8, C.MUTED))
         dots = QHBoxLayout()
