@@ -2416,6 +2416,23 @@ class JarvisLive:
                 return spoken
             return report
 
+        # Browser tasks: "open Chrome and search for Reddit" shows the results, then opens
+        # reddit.com. Must run before the "open chrome/youtube" shortcut at the end of this
+        # method, which would otherwise just open Chrome and drop the search.
+        try:
+            from core import web_tasks
+            web_commands = web_tasks.match_all(command)
+            if web_commands:
+                loop = asyncio.get_running_loop()
+                replies = []
+                for web_command in web_commands:
+                    self.ui.write_log(f"SYS: Browser task: {web_command['action']} "
+                                      f"{web_command.get('query') or web_command.get('site', '')}")
+                    replies.append(await loop.run_in_executor(None, web_tasks.handle, web_command))
+                return " ".join(replies)
+        except Exception as web_error:
+            print(f"[WebTasks] fast command skipped: {web_error}")
+
         # Mouse control: "move the mouse to the center", "right click", "scroll down",
         # "drag to the top right", "mouse control on/off". Refused while the switch is off.
         try:
