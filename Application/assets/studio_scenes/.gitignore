@@ -1,0 +1,4 @@
+# Saved 3D Studio scenes (with any imported models inside) stay on this PC.
+*.json
+*.tmp
+!desk-sample.json

@@ -8,10 +8,13 @@
           --muted:#9aa3b2; --accent:#7c9cff; --radius:12px; --font:"Segoe UI Variable","Segoe UI",system-ui,sans-serif; }
   html, body { margin:0; height:100%; overflow:hidden; background:var(--bg); color:var(--text); font:14px/1.45 var(--font); }
   canvas { display:block; }
-  .panel { position:absolute; background:var(--panel); border:1px solid var(--border); border-radius:var(--radius);
-           backdrop-filter:blur(12px); }
-  #objects { top:16px; left:16px; width:220px; max-height:calc(100% - 120px); overflow:auto; padding:12px; }
-  #objects h2 { margin:0 0 8px; font-size:12px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
+  .panel { background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); backdrop-filter:blur(12px); }
+  .col { position:absolute; top:16px; bottom:96px; width:236px; display:flex; flex-direction:column; gap:10px; pointer-events:none; }
+  .col > .panel { pointer-events:auto; }
+  #leftcol { left:16px; }
+  #rightcol { right:16px; }
+  h2 { margin:0 0 8px; font-size:12px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
+  #objects { padding:12px; overflow:auto; flex:0 1 auto; min-height:80px; }
   .item { display:flex; justify-content:space-between; gap:8px; padding:7px 10px; border-radius:8px; cursor:pointer;
           transition:background .15s; }
   .item:hover { background:rgba(255,255,255,0.05); }
@@ -19,43 +22,130 @@
   .item .t { color:var(--muted); font-size:12px; }
   .swatch { width:10px; height:10px; border-radius:3px; display:inline-block; margin-right:8px; border:1px solid var(--border); }
   #empty { color:var(--muted); padding:4px 2px; }
-  #status { left:50%; bottom:16px; transform:translateX(-50%); padding:10px 16px; min-width:320px; text-align:center; }
+  #status { position:absolute; left:50%; bottom:16px; transform:translateX(-50%); padding:10px 16px; min-width:320px;
+            max-width:calc(100% - 560px); text-align:center; }
   #status .last { font-weight:600; }
   #status .hint { color:var(--muted); font-size:12px; margin-top:2px; }
-  #keys { right:16px; top:16px; padding:10px 14px; color:var(--muted); font-size:12px; }
   kbd { font:11px Consolas,monospace; border:1px solid var(--border); border-bottom-width:2px; border-radius:5px; padding:1px 5px; color:var(--text); }
+
+  /* Inspector */
+  #inspector { padding:12px; flex:0 0 auto; display:none; }
+  #inspector.on { display:block; }
+  .row { display:flex; align-items:center; gap:8px; margin-top:8px; }
+  .row label { width:52px; color:var(--muted); font-size:12px; }
+  .row input[type=range] { flex:1; accent-color:var(--accent); }
+  input[type=text] { flex:1; min-width:0; background:rgba(255,255,255,0.05); color:var(--text); border:1px solid var(--border);
+                     border-radius:8px; padding:6px 8px; font:inherit; outline:none; }
+  input[type=text]:focus { border-color:var(--accent); }
+  input[type=color] { width:36px; height:26px; padding:0; border:1px solid var(--border); border-radius:6px; background:none; cursor:pointer; }
+  button { background:rgba(255,255,255,0.06); color:var(--text); border:1px solid var(--border); border-radius:8px;
+           padding:6px 10px; font:inherit; font-size:12px; cursor:pointer; transition:background .15s, border-color .15s; }
+  button:hover { background:rgba(255,255,255,0.11); }
+  button.on { background:rgba(124,156,255,0.22); border-color:rgba(124,156,255,0.6); color:#fff; }
+  button.primary { background:rgba(124,156,255,0.22); border-color:rgba(124,156,255,0.5); }
+  button.danger:hover { background:rgba(255,99,99,0.18); border-color:rgba(255,99,99,0.5); }
+  .seg { display:flex; gap:4px; } .seg button { flex:1; }
+  #insp-type { color:var(--muted); font-size:12px; }
+
+  /* Library */
+  #library { padding:12px; overflow:auto; flex:1 1 auto; }
+  .grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:4px; margin-bottom:10px; }
+  .tile { display:flex; flex-direction:column; align-items:center; gap:2px; padding:6px 2px 5px; border-radius:9px; cursor:pointer;
+          border:1px solid transparent; transition:background .15s, border-color .15s; user-select:none; }
+  .tile:hover { background:rgba(255,255,255,0.06); border-color:var(--border); }
+  .tile img, .tile .ph { width:44px; height:44px; border-radius:6px; }
+  .tile .ph { background:rgba(255,255,255,0.03); }
+  .tile span { font-size:11px; color:var(--muted); text-transform:capitalize; }
+  #import-btn { width:100%; padding:9px; }
+  .note { color:var(--muted); font-size:11px; margin:6px 2px 0; line-height:1.4; }
+  #scene-io { padding:12px; flex:0 0 auto; }
+  #scene-list { margin-top:6px; max-height:140px; overflow:auto; display:none; }
+  #scene-list.on { display:block; }
+
+  /* Drop overlay + loading spinner */
+  #drop { position:absolute; inset:12px; border:2px dashed rgba(124,156,255,0.7); border-radius:18px; background:rgba(124,156,255,0.08);
+          display:none; align-items:center; justify-content:center; font-size:18px; font-weight:600; pointer-events:none; }
+  #drop.on { display:flex; }
+  #loading { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); padding:14px 18px; display:none; align-items:center; gap:12px; }
+  #loading.on { display:flex; }
+  .spinner { width:20px; height:20px; border-radius:50%; border:2.5px solid rgba(255,255,255,0.15); border-top-color:var(--accent);
+             animation:spin .8s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
 </style>
 </head>
 <body>
-<div id="objects" class="panel"><h2>Scene</h2><div id="list"></div></div>
-<div id="keys" class="panel">Drag to orbit, scroll to zoom. Click to select. <kbd>Del</kbd> delete, <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo, <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate.</div>
+<div id="leftcol" class="col">
+  <div id="objects" class="panel"><h2>Scene</h2><div id="list"></div></div>
+  <div id="inspector" class="panel">
+    <h2>Selected</h2>
+    <div class="row" style="margin-top:0"><input type="text" id="insp-name" spellcheck="false"></div>
+    <div class="row"><span id="insp-type"></span></div>
+    <div class="row"><label>Color</label><input type="color" id="insp-color"><button id="insp-orig" title="Use the model's own colors">Original</button></div>
+    <div class="row"><label>Metal</label><input type="range" id="insp-metal" min="0" max="1" step="0.05"></div>
+    <div class="row"><label>Rough</label><input type="range" id="insp-rough" min="0" max="1" step="0.05"></div>
+    <div class="row seg"><button data-mode="translate" title="W">Move</button><button data-mode="rotate" title="E">Rotate</button><button data-mode="scale" title="R">Scale</button></div>
+    <div class="row seg"><button id="insp-dup">Duplicate</button><button id="insp-del" class="danger">Delete</button></div>
+  </div>
+</div>
+<div id="rightcol" class="col">
+  <div id="library" class="panel">
+    <h2>Shapes</h2><div class="grid" id="lib-shapes"></div>
+    <h2>Objects</h2><div class="grid" id="lib-models"></div>
+    <button id="import-btn" class="primary">Import 3D model…</button>
+    <div class="note">Or drop a .glb, .gltf, .obj or .fbx file anywhere on the studio.</div>
+    <input type="file" id="import-file" multiple accept=".glb,.gltf,.obj,.fbx,.bin,.png,.jpg,.jpeg,.webp,.tga" hidden>
+  </div>
+  <div id="scene-io" class="panel">
+    <h2>Saved scenes</h2>
+    <div class="row" style="margin-top:0"><input type="text" id="scene-name" placeholder="my-desk" spellcheck="false"><button id="save-btn">Save</button></div>
+    <div class="row"><button id="open-btn" style="flex:1">Open a saved scene…</button></div>
+    <div id="scene-list"></div>
+    <input type="file" id="open-file" accept=".json" hidden>
+  </div>
+</div>
 <div id="status" class="panel"><div class="last" id="last">3D Studio is ready.</div>
-  <div class="hint">Say "add a cube", "make it red", "move it up", "rotate it 45 degrees", "export as GLB".</div></div>
+  <div class="hint">Click to select. <kbd>W</kbd> move <kbd>E</kbd> rotate <kbd>R</kbd> scale <kbd>Del</kbd> delete <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicate</div></div>
+<div id="drop">Drop to import into the scene</div>
+<div id="loading" class="panel"><div class="spinner"></div><div id="loading-text">Loading…</div></div>
+
 <script src="three.min.js"></script>
 <script src="OrbitControls.js"></script>
+<script src="TransformControls.js"></script>
+<script src="GLTFLoader.js"></script>
+<script src="OBJLoader.js"></script>
+<script src="fflate.min.js"></script>
+<script src="FBXLoader.js"></script>
+<script src="SkeletonUtils.js"></script>
 <script src="GLTFExporter.js"></script>
 <script src="OBJExporter.js"></script>
 <script>
 (function () {
   "use strict";
-  const PRIMITIVES = ["cube", "sphere", "cylinder", "cone", "plane", "torus", "light"];
+  const SHAPES = ["cube", "sphere", "cylinder", "cone", "torus", "plane", "light"];
+  const MODELS = ["pencil", "eraser", "mug", "chair", "table", "car", "rocket", "tree"];
+  const PRIMITIVES = SHAPES.concat(MODELS);   // everything "add" understands by name
   const ALIASES = { box: "cube", ball: "sphere", donut: "torus", ring: "torus", floor: "plane", ground: "plane",
-                    tube: "cylinder", pillar: "cylinder", pyramid: "cone", lamp: "light" };
+                    tube: "cylinder", pillar: "cylinder", pyramid: "cone", lamp: "light",
+                    rubber: "eraser", cup: "mug", desk: "table", seat: "chair", spaceship: "rocket", plant: "tree" };
   const DIRS = { up: [0, 1, 0], down: [0, -1, 0], left: [-1, 0, 0], right: [1, 0, 0],
                  forward: [0, 0, -1], back: [0, 0, 1], backward: [0, 0, 1], closer: [0, 0, 1], away: [0, 0, -1] };
+  const IMPORT_SIZE = 2;          // imported models are scaled so their longest side is this many units
+  const $ = id => document.getElementById(id);
 
-  // ── Scene model: the 3D scene is always rebuilt from this list ──────────
+  // ── Scene model: the 3D scene is always derived from this list ──────────
   let specs = [];
   let selected = null;
   let counter = {};
   const undoStack = [], redoStack = [];
+  // Imported model files, keyed by asset id. Not part of undo: assets are only ever added.
+  const ASSETS = {};
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   // 1.5x is visually indistinguishable here and cuts fragment work ~45% on 2x/4K screens.
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.setSize(innerWidth, innerHeight);
   renderer.shadowMap.enabled = true;
-  document.body.appendChild(renderer.domElement);
+  document.body.prepend(renderer.domElement);
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0b0d12);
@@ -73,13 +163,36 @@
   scene.add(new THREE.HemisphereLight(0xdde6ff, 0x1a1d24, 0.75));
   const sun = new THREE.DirectionalLight(0xffffff, 0.9);
   sun.position.set(6, 10, 4); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
+  Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10 });
   scene.add(sun);
-  const grid = new THREE.GridHelper(20, 20, 0x2a3040, 0x1a1e28);
-  scene.add(grid);
+  scene.add(new THREE.GridHelper(20, 20, 0x2a3040, 0x1a1e28));
   const content = new THREE.Group();
   scene.add(content);
 
-  // Geometries are immutable per primitive type, so build each once and share it.
+  // Selection: a box outline plus the move/rotate/scale gizmo.
+  const selBox = new THREE.BoxHelper(undefined, 0x7c9cff);
+  selBox.visible = false;
+  scene.add(selBox);
+  const gizmo = new THREE.TransformControls(camera, renderer.domElement);
+  gizmo.setSize(0.85);
+  gizmo.addEventListener("change", () => { if (gizmo.object) selBox.update(); invalidate(); });
+  gizmo.addEventListener("dragging-changed", e => {
+    controls.enabled = !e.value;
+    if (e.value) remember();
+    else { renderList(); renderInspector(); }
+  });
+  gizmo.addEventListener("objectChange", () => {
+    const s = specByName(selected), o = gizmo.object;
+    if (!s || !o) return;
+    s.position = o.position.toArray().map(round);
+    s.rotation = [o.rotation.x, o.rotation.y, o.rotation.z].map(r => round(THREE.MathUtils.radToDeg(r)));
+    s.scale = o.scale.toArray().map(v => round(Math.max(0.01, v)));
+  });
+  scene.add(gizmo);
+  function round(v) { return Math.round(v * 1000) / 1000; }
+
+  // ── Building objects ─────────────────────────────────────────────────────
+  // Geometries are immutable per shape, so build each once and share it.
   const GEOMETRY = {};
   function geometryFor(type) { return GEOMETRY[type] || (GEOMETRY[type] = makeGeometry(type)); }
   function makeGeometry(type) {
@@ -94,48 +207,269 @@
     }
   }
 
-  function rebuild() {
-    while (content.children.length) {
-      const c = content.children.pop();
-      c.traverse(o => { if (o.material) o.material.dispose(); });  // shared geometry stays cached
-    }
-    for (const s of specs) {
-      const isLight = s.type === "light";
-      const material = isLight
-        ? new THREE.MeshBasicMaterial({ color: s.color })
-        : new THREE.MeshStandardMaterial({ color: s.color, metalness: s.metalness, roughness: s.roughness,
-                                            side: s.type === "plane" ? THREE.DoubleSide : THREE.FrontSide });
-      const mesh = new THREE.Mesh(geometryFor(s.type), material);
-      mesh.name = s.name;
-      mesh.position.fromArray(s.position);
-      mesh.rotation.set(...s.rotation.map(THREE.MathUtils.degToRad));
-      mesh.scale.fromArray(s.scale);
-      mesh.castShadow = !isLight; mesh.receiveShadow = true;
-      if (s.name === selected && !isLight) { material.emissive = new THREE.Color(0x2b3a80); }
-      if (isLight) {
-        const light = new THREE.PointLight(s.color, 1.2, 25);
-        mesh.add(light);
+  // Built-in objects are made from a few simple parts, built once and cloned.
+  // Parts marked tint take the object's colour; the rest keep their own.
+  const MODEL_COLORS = { pencil: "#f2c14e", eraser: "#f28fad", mug: "#e8eaf0", chair: "#c2643a", table: "#b07a4a",
+                         car: "#e04848", rocket: "#e8eaf0", tree: "#4caf50" };
+  const MAT = {};
+  function mat(color, opts) {
+    const key = color + JSON.stringify(opts || {});
+    return MAT[key] || (MAT[key] = new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.6, metalness: 0.05 }, opts)));
+  }
+  function part(geometry, material, x, y, z, tint) {
+    const m = new THREE.Mesh(geometry, material);
+    m.position.set(x || 0, y || 0, z || 0);
+    m.castShadow = true; m.receiveShadow = true;
+    if (tint) m.userData.tint = true;
+    return m;
+  }
+  const TINT = mat("#ffffff");   // placeholder; replaced per instance
+  const MODEL_BUILDERS = {
+    pencil() {
+      const g = new THREE.Group(), r = 0.08;
+      g.add(part(new THREE.CylinderGeometry(r, r, 1.3, 6), TINT, 0, 0, 0, true));
+      g.add(part(new THREE.CylinderGeometry(r * 0.35, r, 0.2, 6), mat("#e8c9a0"), 0, 0.75, 0));
+      g.add(part(new THREE.ConeGeometry(r * 0.35, 0.07, 12), mat("#2b2b2b"), 0, 0.885, 0));
+      g.add(part(new THREE.CylinderGeometry(r * 1.03, r * 1.03, 0.12, 16), mat("#c9ccd4", { metalness: 0.8, roughness: 0.3 }), 0, -0.71, 0));
+      g.add(part(new THREE.CylinderGeometry(r * 0.98, r * 0.98, 0.14, 16), mat("#f28fad"), 0, -0.84, 0));
+      g.rotation.z = Math.PI / 2;
+      g.position.y = r;
+      return wrap(g);
+    },
+    eraser() {
+      const g = new THREE.Group();
+      g.add(part(new THREE.BoxGeometry(0.7, 0.22, 0.34), TINT, 0, 0.11, 0, true));
+      g.add(part(new THREE.BoxGeometry(0.38, 0.235, 0.355), mat("#3f6fd8"), 0.12, 0.11, 0));
+      return g;
+    },
+    mug() {
+      const g = new THREE.Group();
+      const body = part(new THREE.CylinderGeometry(0.34, 0.3, 0.72, 40, 1, true), TINT, 0, 0.36, 0, true);
+      body.userData.doubleSide = true;
+      g.add(body);
+      g.add(part(new THREE.CylinderGeometry(0.3, 0.3, 0.04, 40), TINT, 0, 0.02, 0, true));
+      const coffee = part(new THREE.CircleGeometry(0.32, 40), mat("#3b2416", { roughness: 0.2 }), 0, 0.6, 0);
+      coffee.rotation.x = -Math.PI / 2;
+      g.add(coffee);
+      const handle = part(new THREE.TorusGeometry(0.17, 0.045, 12, 32, Math.PI), TINT, 0.32, 0.38, 0, true);
+      handle.rotation.z = -Math.PI / 2;
+      g.add(handle);
+      return g;
+    },
+    chair() {
+      const g = new THREE.Group(), wood = mat("#5a3b26");
+      const leg = new THREE.BoxGeometry(0.08, 0.9, 0.08);
+      for (const [x, z] of [[-0.36, -0.36], [0.36, -0.36], [-0.36, 0.36], [0.36, 0.36]]) g.add(part(leg, wood, x, 0.45, z));
+      g.add(part(new THREE.BoxGeometry(0.86, 0.08, 0.86), TINT, 0, 0.92, 0, true));
+      const post = new THREE.BoxGeometry(0.08, 0.9, 0.08);
+      g.add(part(post, wood, -0.36, 1.4, -0.36)); g.add(part(post, wood, 0.36, 1.4, -0.36));
+      g.add(part(new THREE.BoxGeometry(0.8, 0.4, 0.06), TINT, 0, 1.6, -0.36, true));
+      return g;
+    },
+    table() {
+      const g = new THREE.Group(), legMat = mat("#3a3f4b", { metalness: 0.6, roughness: 0.4 });
+      const leg = new THREE.CylinderGeometry(0.05, 0.05, 1.1, 16);
+      for (const [x, z] of [[-1.05, -0.55], [1.05, -0.55], [-1.05, 0.55], [1.05, 0.55]]) g.add(part(leg, legMat, x, 0.55, z));
+      g.add(part(new THREE.BoxGeometry(2.4, 0.08, 1.3), TINT, 0, 1.14, 0, true));
+      return g;
+    },
+    car() {
+      const g = new THREE.Group(), glass = mat("#1c2635", { roughness: 0.1, metalness: 0.5 });
+      g.add(part(new THREE.BoxGeometry(2, 0.45, 0.95), TINT, 0, 0.42, 0, true));
+      g.add(part(new THREE.BoxGeometry(1.05, 0.42, 0.85), TINT, -0.1, 0.85, 0, true));
+      g.add(part(new THREE.BoxGeometry(1.07, 0.3, 0.8), glass, -0.1, 0.88, 0));
+      g.add(part(new THREE.BoxGeometry(0.95, 0.3, 0.87), glass, -0.1, 0.88, 0));
+      const wheel = new THREE.CylinderGeometry(0.2, 0.2, 0.14, 24), tyre = mat("#15171c", { roughness: 0.9 });
+      for (const [x, z] of [[-0.62, -0.47], [0.62, -0.47], [-0.62, 0.47], [0.62, 0.47]]) {
+        const w = part(wheel, tyre, x, 0.2, z);
+        w.rotation.x = Math.PI / 2;
+        g.add(w);
       }
-      mesh.userData.spec = s.name;
-      content.add(mesh);
-    }
-    invalidate();
-    renderList();
+      const lamp = new THREE.BoxGeometry(0.04, 0.1, 0.2), light = mat("#fff6c8", { emissive: "#fff2a8", emissiveIntensity: 0.6 });
+      g.add(part(lamp, light, 1.0, 0.5, -0.3)); g.add(part(lamp, light, 1.0, 0.5, 0.3));
+      return g;
+    },
+    rocket() {
+      const g = new THREE.Group(), red = mat("#e04848");
+      g.add(part(new THREE.CylinderGeometry(0.28, 0.28, 1.3, 32), TINT, 0, 0.95, 0, true));
+      g.add(part(new THREE.ConeGeometry(0.28, 0.55, 32), red, 0, 1.875, 0));
+      g.add(part(new THREE.CylinderGeometry(0.17, 0.23, 0.22, 24), mat("#6b7080", { metalness: 0.7, roughness: 0.35 }), 0, 0.2, 0));
+      const fin = new THREE.BoxGeometry(0.04, 0.42, 0.26);
+      for (let i = 0; i < 3; i++) {
+        const a = i * Math.PI * 2 / 3, f = part(fin, red, Math.cos(a) * 0.36, 0.42, Math.sin(a) * 0.36);
+        f.rotation.y = -a; g.add(f);
+      }
+      const win = part(new THREE.CircleGeometry(0.1, 24), mat("#7cc4ff", { roughness: 0.1, metalness: 0.3 }), 0, 1.2, 0.281);
+      g.add(win);
+      g.add(part(new THREE.TorusGeometry(0.1, 0.02, 8, 24), mat("#c9ccd4", { metalness: 0.8, roughness: 0.3 }), 0, 1.2, 0.281));
+      return g;
+    },
+    tree() {
+      const g = new THREE.Group();
+      g.add(part(new THREE.CylinderGeometry(0.1, 0.14, 0.7, 12), mat("#6b4a2f"), 0, 0.35, 0));
+      g.add(part(new THREE.ConeGeometry(0.62, 0.9, 20), TINT, 0, 0.95, 0, true));
+      g.add(part(new THREE.ConeGeometry(0.5, 0.75, 20), TINT, 0, 1.35, 0, true));
+      g.add(part(new THREE.ConeGeometry(0.36, 0.6, 20), TINT, 0, 1.7, 0, true));
+      return g;
+    },
+  };
+  function wrap(inner) { const g = new THREE.Group(); g.add(inner); return g; }
+  const MODEL_TEMPLATE = {};
+  function modelTemplate(type) { return MODEL_TEMPLATE[type] || (MODEL_TEMPLATE[type] = MODEL_BUILDERS[type]()); }
+
+  function owned(material) { material.userData.owned = true; return material; }
+  function disposeOwned(obj) {
+    obj.traverse(o => {
+      if (!o.material) return;
+      for (const m of [].concat(o.material)) if (m.userData.owned) m.dispose();
+    });
   }
 
+  function buildObject(s) {
+    if (SHAPES.includes(s.type)) {
+      const isLight = s.type === "light";
+      const material = owned(isLight
+        ? new THREE.MeshBasicMaterial({ color: s.color })
+        : new THREE.MeshStandardMaterial({ color: s.color, metalness: s.metalness, roughness: s.roughness,
+                                           side: s.type === "plane" ? THREE.DoubleSide : THREE.FrontSide }));
+      const mesh = new THREE.Mesh(geometryFor(s.type), material);
+      mesh.castShadow = !isLight; mesh.receiveShadow = true;
+      if (isLight) mesh.add(new THREE.PointLight(s.color, 1.2, 25));
+      return mesh;
+    }
+    if (MODELS.includes(s.type)) {
+      const obj = modelTemplate(s.type).clone();
+      const tint = owned(new THREE.MeshStandardMaterial({ color: s.color, metalness: s.metalness, roughness: s.roughness }));
+      const tintDouble = owned(tint.clone()); tintDouble.side = THREE.DoubleSide; tintDouble.userData.owned = true;
+      obj.traverse(o => { if (o.userData.tint) o.material = o.userData.doubleSide ? tintDouble : tint; });
+      return obj;
+    }
+    if (s.type === "import") {
+      const asset = ASSETS[s.asset];
+      if (!asset || !asset.template) {     // still loading, or the file is missing: show a wire box
+        const box = new THREE.Mesh(geometryFor("cube"), owned(new THREE.MeshBasicMaterial({ color: 0x7c9cff, wireframe: true })));
+        box.position.y = 0.5;
+        return wrap(box);
+      }
+      const obj = THREE.SkeletonUtils.clone(asset.template);
+      if (s.color) {
+        obj.traverse(o => {
+          if (!o.material) return;
+          const tinted = [].concat(o.material).map(m => {
+            const c = owned(m.clone());
+            if (c.color) c.color.set(s.color);
+            c.map = null; c.vertexColors = false;   // a chosen colour replaces the texture
+            if ("metalness" in c) { c.metalness = s.metalness; c.roughness = s.roughness; }
+            return c;
+          });
+          o.material = Array.isArray(o.material) ? tinted : tinted[0];
+        });
+      }
+      return obj;
+    }
+    return new THREE.Group();
+  }
+
+  // Objects are cached by name and only rebuilt when their look changes;
+  // moving, selecting or renaming nothing else leaves the rest of the scene alone.
+  const live = new Map();
+  function signature(s) {
+    const ready = s.type === "import" ? (ASSETS[s.asset] && ASSETS[s.asset].template ? 1 : 0) : 1;
+    return [s.type, s.asset || "", s.color || "", s.metalness, s.roughness, ready].join("|");
+  }
+  function drop(name) {
+    const e = live.get(name);
+    if (!e) return;
+    if (gizmo.object === e.obj) gizmo.detach();
+    content.remove(e.obj); disposeOwned(e.obj); live.delete(name);
+  }
+  function rebuild() {
+    const keep = new Set();
+    for (const s of specs) {
+      let e = live.get(s.name);
+      const sig = signature(s);
+      if (e && e.sig !== sig) { drop(s.name); e = null; }
+      if (!e) { e = { sig, obj: buildObject(s) }; live.set(s.name, e); content.add(e.obj); }
+      e.obj.name = s.name;
+      e.obj.userData.spec = s.name;
+      e.obj.position.fromArray(s.position);
+      e.obj.rotation.set(...s.rotation.map(THREE.MathUtils.degToRad));
+      e.obj.scale.fromArray(s.scale);
+      keep.add(s.name);
+    }
+    for (const name of [...live.keys()]) if (!keep.has(name)) drop(name);
+    syncSelection();
+    invalidate();
+    renderList();
+    renderInspector();
+  }
+  function syncSelection() {
+    const e = selected && live.get(selected);
+    if (e) {
+      e.obj.updateMatrixWorld(true);
+      selBox.setFromObject(e.obj); selBox.visible = true;
+      if (gizmo.object !== e.obj) gizmo.attach(e.obj);
+    } else {
+      selBox.visible = false; gizmo.detach();
+    }
+  }
+  function select(name) { selected = name; syncSelection(); invalidate(); renderList(); renderInspector(); }
+
+  // ── Panels ───────────────────────────────────────────────────────────────
+  function specByName(name) { return specs.find(s => s.name === name); }
+  function typeLabel(s) { return s.type === "import" ? (ASSETS[s.asset] ? ASSETS[s.asset].format.toUpperCase() : "model") : s.type; }
+
   function renderList() {
-    const list = document.getElementById("list");
-    list.innerHTML = specs.length ? "" : '<div id="empty">Empty. Say "add a cube".</div>';
+    const list = $("list");
+    list.innerHTML = specs.length ? "" : '<div id="empty">Empty. Pick something on the right, or drop a 3D file here.</div>';
     for (const s of specs) {
       const row = document.createElement("div");
       row.className = "item" + (s.name === selected ? " sel" : "");
-      row.innerHTML = `<span><span class="swatch" style="background:${s.color}"></span>${s.name}</span><span class="t">${s.group || s.type}</span>`;
-      row.onclick = () => { selected = s.name; rebuild(); say(`Selected ${s.name}.`); };
+      const sw = s.color || "linear-gradient(135deg,#7c9cff,#f28fad)";
+      row.innerHTML = `<span><span class="swatch" style="background:${sw}"></span></span><span class="t"></span>`;
+      row.firstChild.append(s.name);
+      row.lastChild.textContent = s.group || typeLabel(s);
+      row.onclick = () => { select(s.name); say(`Selected ${s.name}.`); };
       list.appendChild(row);
     }
   }
 
-  function say(text) { document.getElementById("last").textContent = text; return text; }
+  let editing = false;   // one undo step per colour drag / slider drag
+  function renderInspector() {
+    const s = specByName(selected), box = $("inspector");
+    box.classList.toggle("on", !!s);
+    if (!s) return;
+    if (document.activeElement !== $("insp-name")) $("insp-name").value = s.name;
+    $("insp-type").textContent = s.type === "import" ? `Imported ${typeLabel(s)} · ${ASSETS[s.asset] ? ASSETS[s.asset].name : ""}` : s.type;
+    $("insp-color").value = s.color || "#ffffff";
+    $("insp-orig").style.display = s.type === "import" ? "" : "none";
+    $("insp-metal").value = s.metalness; $("insp-rough").value = s.roughness;
+    const noMaterial = s.type === "light";
+    $("insp-metal").disabled = $("insp-rough").disabled = noMaterial;
+    for (const b of document.querySelectorAll("[data-mode]")) b.classList.toggle("on", b.dataset.mode === gizmo.getMode());
+  }
+  function editSelected(fn) {
+    const s = specByName(selected);
+    if (!s) return;
+    if (!editing) { remember(); editing = true; }
+    fn(s); rebuild();
+  }
+  $("insp-color").addEventListener("input", e => editSelected(s => { s.color = e.target.value; }));
+  $("insp-metal").addEventListener("input", e => editSelected(s => { s.metalness = Number(e.target.value); }));
+  $("insp-rough").addEventListener("input", e => editSelected(s => { s.roughness = Number(e.target.value); }));
+  for (const id of ["insp-color", "insp-metal", "insp-rough"]) $(id).addEventListener("change", () => { editing = false; });
+  $("insp-orig").onclick = () => { editing = false; editSelected(s => { s.color = null; }); editing = false; say("Back to the model's own colors."); };
+  $("insp-name").addEventListener("keydown", e => {
+    if (e.key === "Enter") { const r = ops.rename({ target: selected, name: e.target.value.trim() }); if (!r.ok) say(r.message); e.target.blur(); }
+    if (e.key === "Escape") { e.target.value = selected || ""; e.target.blur(); }
+    e.stopPropagation();
+  });
+  for (const b of document.querySelectorAll("[data-mode]")) b.onclick = () => setMode(b.dataset.mode);
+  $("insp-dup").onclick = () => ops.duplicate({ target: selected });
+  $("insp-del").onclick = () => ops.delete({ target: selected });
+  function setMode(mode) { gizmo.setMode(mode); renderInspector(); invalidate(); }
+
+  function say(text) { $("last").textContent = text; return text; }
   function snapshot() { return JSON.stringify({ specs, selected, counter }); }
   function remember() { undoStack.push(snapshot()); if (undoStack.length > 100) undoStack.shift(); redoStack.length = 0; }
   function restore(json) { const d = JSON.parse(json); specs = d.specs; selected = d.selected; counter = d.counter || {}; rebuild(); }
@@ -153,7 +487,7 @@
     const byGroup = specs.filter(s => (s.group || "").toLowerCase() === t);
     if (byGroup.length) return byGroup;
     const type = shapeName(t);
-    const byType = specs.filter(s => s.type === type);
+    const byType = specs.filter(s => s.type === type || (s.type === "import" && s.base === type));
     if (byType.length) return (t !== type && t.endsWith("s")) ? byType : [byType[byType.length - 1]];
     return [];
   }
@@ -170,26 +504,31 @@
 
   function freeSpot() {
     const n = specs.length;
-    return [((n % 5) - 2) * 1.6, 0.6, -Math.floor(n / 5) * 1.6];
+    return [((n % 5) - 2) * 2, 0, -Math.floor(n / 5) * 2];
+  }
+  function nextName(base) {
+    counter[base] = (counter[base] || 0) + 1;
+    const sep = /\d$/.test(base) ? "_" : "";   // male02 -> male02_1, not male021
+    let name = `${base}${sep}${counter[base]}`;
+    while (specByName(name)) { counter[base]++; name = `${base}${sep}${counter[base]}`; }
+    return name;
   }
 
   // ── Operations ───────────────────────────────────────────────────────────
   const ops = {
     add(c) {
       const type = shapeName(String(c.type || "cube").toLowerCase());
-      if (!PRIMITIVES.includes(type)) return { ok: false, message: `I can add: ${PRIMITIVES.join(", ")}.` };
+      if (!PRIMITIVES.includes(type)) return { ok: false, message: `I can add: ${PRIMITIVES.join(", ")}. To bring in any other object, drop a .glb, .obj or .fbx file on the studio.` };
       const count = Math.max(1, Math.min(20, parseInt(c.count || 1, 10)));
       remember();
       const made = [];
       for (let i = 0; i < count; i++) {
-        counter[type] = (counter[type] || 0) + 1;
-        const name = c.name && count === 1 ? String(c.name) : `${type}${counter[type]}`;
-        const pos = c.position || freeSpot();
-        specs.push({ name, type, position: pos.slice(), rotation: type === "plane" ? [-90, 0, 0] : [0, 0, 0],
-                     scale: [1, 1, 1], color: c.color ? hex(c.color) : (type === "light" ? "#fff4d6" : "#9fb4ff"),
+        const name = c.name && count === 1 && !specByName(String(c.name)) ? String(c.name) : nextName(type);
+        const pos = (c.position || freeSpot()).slice();
+        if (SHAPES.includes(type) && !c.position) pos[1] = type === "plane" ? 0 : type === "light" ? 3 : 0.6;
+        specs.push({ name, type, position: pos, rotation: type === "plane" ? [-90, 0, 0] : [0, 0, 0], scale: [1, 1, 1],
+                     color: c.color ? hex(c.color) : (MODEL_COLORS[type] || (type === "light" ? "#fff4d6" : "#9fb4ff")),
                      metalness: 0.1, roughness: 0.5, group: "" });
-        if (type === "plane") specs[specs.length - 1].position[1] = 0;
-        if (type === "light") specs[specs.length - 1].position[1] = 3;
         made.push(name);
       }
       selected = made[made.length - 1];
@@ -229,7 +568,7 @@
       remember();
       const names = new Set(targets.map(s => s.name));
       specs = specs.filter(s => !names.has(s.name));
-      if (names.has(selected)) selected = specs.length ? specs[specs.length - 1].name : null;
+      if (names.has(selected)) selected = null;
       rebuild();
       return { ok: true, message: say(`Deleted ${[...names].join(", ")}.`) };
     },
@@ -239,9 +578,8 @@
       remember();
       const made = [];
       for (const s of targets) {
-        counter[s.type] = (counter[s.type] || 0) + 1;
         const copy = JSON.parse(JSON.stringify(s));
-        copy.name = `${s.type}${counter[s.type]}`;
+        copy.name = nextName(s.base || s.type);
         copy.position[0] += 1.4;
         specs.push(copy); made.push(copy.name);
       }
@@ -252,7 +590,7 @@
     select(c) {
       const targets = resolve(c.target);
       if (!targets.length) return { ok: false, message: `There is nothing called "${c.target}".` };
-      selected = targets[0].name; rebuild();
+      select(targets[0].name);
       return { ok: true, message: say(`Selected ${selected}.`) };
     },
     rename(c) {
@@ -260,6 +598,7 @@
       if (!targets.length || !c.name) return { ok: false, message: "Say what to rename and the new name." };
       if (specs.some(s => s.name.toLowerCase() === String(c.name).toLowerCase())) return { ok: false, message: `${c.name} is already used.` };
       remember(); const old = targets[0].name; targets[0].name = String(c.name);
+      const e = live.get(old); if (e) { live.delete(old); live.set(targets[0].name, e); }
       if (selected === old) selected = targets[0].name; rebuild();
       return { ok: true, message: say(`Renamed ${old} to ${targets[0].name}.`) };
     },
@@ -282,12 +621,35 @@
              undoStack.push(snapshot()); restore(redoStack.pop()); return { ok: true, message: say("Redone.") }; },
     clear() { remember(); specs = []; selected = null; rebuild(); return { ok: true, message: say("Cleared the scene.") }; },
     list() { return { ok: true, message: specs.length
-               ? specs.map(s => `${s.name} (${s.type}, ${s.color}${s.group ? ", group " + s.group : ""})`).join("; ")
+               ? specs.map(s => `${s.name} (${typeLabel(s)}, ${s.color || "original colors"}${s.group ? ", group " + s.group : ""})`).join("; ")
                : "The scene is empty." }; },
-    save() { return { ok: true, message: "Scene saved.", data: JSON.stringify({ version: 1, specs }) }; },
-    load(c) { const d = JSON.parse(c.data); remember(); specs = d.specs || []; selected = null;
-              counter = {}; for (const s of specs) counter[s.type] = (counter[s.type] || 0) + 1;
-              rebuild(); return { ok: true, message: say(`Loaded ${specs.length} objects.`) }; },
+    // Saved scenes carry the imported model files with them, so a scene opens on any PC.
+    save() {
+      const used = new Set(specs.filter(s => s.type === "import").map(s => s.asset));
+      const assets = {};
+      for (const id of used) if (ASSETS[id]) { const a = ASSETS[id]; assets[id] = { name: a.name, format: a.format, main: a.main, files: a.files }; }
+      return { ok: true, message: "Scene saved.", data: JSON.stringify({ version: 2, app: "IRA 3D Studio", specs, assets }) };
+    },
+    load(c) {
+      const d = typeof c.data === "string" ? JSON.parse(c.data) : c.data;
+      remember();
+      for (const [id, a] of Object.entries(d.assets || {})) if (!ASSETS[id]) registerAsset(id, a);
+      specs = (d.specs || []).map(s => Object.assign({ rotation: [0, 0, 0], scale: [1, 1, 1], metalness: 0.1, roughness: 0.5, group: "" }, s));
+      selected = null;
+      counter = {};
+      for (const s of specs) { const b = s.base || s.type; counter[b] = (counter[b] || 0) + 1; }
+      rebuild();
+      const pending = Object.values(ASSETS).filter(a => !a.template && !a.error).length;
+      return { ok: true, message: say(`Loaded ${specs.length} objects${pending ? ", models still loading…" : "."}`) };
+    },
+    // Import a model from IRA (voice / tool): {files: {"chair.glb": base64}, main: "chair.glb"}
+    import(c) {
+      const files = c.files || {};
+      const main = c.main || Object.keys(files).find(f => MODEL_EXT.test(f));
+      if (!main) return { ok: false, message: "Give me a .glb, .gltf, .obj or .fbx file." };
+      importAsset(main, files);
+      return { ok: true, message: say(`Importing ${main}…`) };
+    },
     export(c) {
       const fmt = String(c.format || "glb").toLowerCase();
       window.__export = null;
@@ -306,6 +668,210 @@
     },
   };
 
+  // ── Importing 3D files ───────────────────────────────────────────────────
+  const MODEL_EXT = /\.(glb|gltf|obj|fbx)$/i;
+  let loadingCount = 0;
+  function busy(delta, text) {
+    loadingCount = Math.max(0, loadingCount + delta);
+    if (text) $("loading-text").textContent = text;
+    $("loading").classList.toggle("on", loadingCount > 0);
+  }
+  function b64ToBuffer(b64) {
+    const bin = atob(b64), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes.buffer;
+  }
+  function bufferToB64(buf) {
+    const bytes = new Uint8Array(buf); let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  }
+  function baseName(file) { return file.replace(/\.[^.]+$/, "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 24) || "model"; }
+
+  // Parse the files into a template object, normalised so it stands on the floor,
+  // centred, with its longest side IMPORT_SIZE units. Every instance clones it.
+  function parseAsset(a) {
+    const urls = {};
+    for (const [name, b64] of Object.entries(a.files)) urls[name.toLowerCase()] = URL.createObjectURL(new Blob([b64ToBuffer(b64)]));
+    const manager = new THREE.LoadingManager();
+    manager.setURLModifier(url => {
+      const file = decodeURIComponent(String(url).split(/[\\/]/).pop().split("?")[0]).toLowerCase();
+      return urls[file] || url;
+    });
+    const fmt = a.format;
+    const loader = fmt === "fbx" ? new THREE.FBXLoader(manager) : fmt === "obj" ? new THREE.OBJLoader(manager) : new THREE.GLTFLoader(manager);
+    return new Promise((ok, fail) => {
+      loader.load(urls[a.main.toLowerCase()], result => ok(result.scene || result), undefined, fail);
+    }).then(obj => {
+      const box = new THREE.Box3().setFromObject(obj);
+      const size = box.getSize(new THREE.Vector3()), longest = Math.max(size.x, size.y, size.z);
+      if (!isFinite(longest) || longest <= 0) throw new Error("the file has no visible geometry");
+      const k = IMPORT_SIZE / longest, center = box.getCenter(new THREE.Vector3());
+      // Scaling the root by k scales its world box by k; then shift it to stand centred on the floor.
+      const origin = obj.position.clone().multiplyScalar(k);
+      obj.scale.multiplyScalar(k);
+      obj.position.set(origin.x - center.x * k, origin.y - box.min.y * k, origin.z - center.z * k);
+      let triangles = 0;
+      obj.traverse(o => {
+        if (!o.isMesh) return;
+        const g = o.geometry; triangles += (g.index ? g.index.count : g.attributes.position.count) / 3;
+      });
+      const heavy = triangles > 400000;   // big scans: skip shadows to keep 60 fps
+      obj.traverse(o => { if (o.isMesh) { o.castShadow = !heavy; o.receiveShadow = !heavy; o.frustumCulled = true; } });
+      const template = new THREE.Group(); template.add(obj);
+      return { template, triangles: Math.round(triangles) };
+    }).finally(() => { setTimeout(() => Object.values(urls).forEach(URL.revokeObjectURL), 5000); });
+  }
+
+  function registerAsset(id, a) {
+    const asset = ASSETS[id] = { name: a.name, format: a.format, main: a.main, files: a.files, template: null, error: null };
+    busy(+1, `Loading ${a.name}…`);
+    // Give the spinner a frame to appear before the (main-thread) parse starts.
+    asset.ready = new Promise(r => setTimeout(r, 30)).then(() => parseAsset(asset)).then(({ template, triangles }) => {
+      asset.template = template; asset.triangles = triangles;
+    }).catch(err => {
+      asset.error = String(err && err.message || err);
+      say(`Couldn't open ${a.name}: ${asset.error}`);
+    }).finally(() => { busy(-1); rebuild(); });
+    return asset;
+  }
+
+  function importAsset(main, files) {
+    const id = "a" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const format = main.split(".").pop().toLowerCase();
+    const asset = registerAsset(id, { name: main, format, main, files });
+    const base = baseName(main);
+    remember();
+    const name = nextName(base);
+    specs.push({ name, type: "import", asset: id, base, position: freeSpot(), rotation: [0, 0, 0], scale: [1, 1, 1],
+                 color: null, metalness: 0.1, roughness: 0.5, group: "" });
+    selected = name;
+    rebuild();
+    asset.ready.then(() => {
+      if (!asset.error) say(`Imported ${main} as ${name} (${asset.triangles.toLocaleString()} triangles).`);
+      else { specs = specs.filter(s => s.asset !== id); if (selected === name) selected = null; rebuild(); }
+    });
+    return name;
+  }
+
+  async function importFiles(fileList) {
+    const files = [...fileList];
+    const mains = files.filter(f => MODEL_EXT.test(f.name));
+    if (!mains.length) { say("Drop a .glb, .gltf, .obj or .fbx file to import it."); return; }
+    const tooBig = files.find(f => f.size > 200 * 1024 * 1024);
+    if (tooBig) { say(`${tooBig.name} is over 200 MB. Try a smaller or decimated version.`); return; }
+    busy(+1, `Reading ${mains.map(f => f.name).join(", ")}…`);
+    try {
+      const all = {};
+      for (const f of files) all[f.name] = bufferToB64(await f.arrayBuffer());
+      const extras = Object.fromEntries(Object.entries(all).filter(([n]) => !MODEL_EXT.test(n)));
+      for (const m of mains) importAsset(m.name, Object.assign({ [m.name]: all[m.name] }, extras));
+    } catch (e) { say(`Couldn't read the file: ${e}`); }
+    finally { busy(-1); }
+  }
+
+  let dragDepth = 0;
+  addEventListener("dragenter", e => { if (hasFiles(e)) { e.preventDefault(); dragDepth++; $("drop").classList.add("on"); } });
+  addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; $("drop").classList.remove("on"); } });
+  addEventListener("dragover", e => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } });
+  addEventListener("drop", e => {
+    e.preventDefault(); dragDepth = 0; $("drop").classList.remove("on");
+    if (e.dataTransfer.files.length) importFiles(e.dataTransfer.files);
+  });
+  function hasFiles(e) { return [...(e.dataTransfer && e.dataTransfer.types || [])].includes("Files"); }
+  $("import-btn").onclick = () => $("import-file").click();
+  $("import-file").onchange = e => { importFiles(e.target.files); e.target.value = ""; };
+
+  // ── Library tiles with little rendered previews ──────────────────────────
+  function buildLibrary() {
+    for (const [gridId, types] of [["lib-shapes", SHAPES.filter(t => t !== "plane")], ["lib-models", MODELS]]) {
+      const grid = $(gridId);
+      for (const type of types) {
+        const tile = document.createElement("div");
+        tile.className = "tile"; tile.title = `Add a ${type}`; tile.dataset.type = type;
+        tile.innerHTML = `<div class="ph"></div><span>${type}</span>`;
+        tile.onclick = () => ops.add({ type });
+        grid.appendChild(tile);
+      }
+    }
+    setTimeout(renderThumbnails, 50);   // after the first frame, so the studio opens instantly
+  }
+  function renderThumbnails() {
+    const size = 104;
+    const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    r.setSize(size, size);
+    const s = new THREE.Scene();
+    s.add(new THREE.HemisphereLight(0xdde6ff, 0x1a1d24, 0.9));
+    const l = new THREE.DirectionalLight(0xffffff, 0.9); l.position.set(3, 5, 4); s.add(l);
+    const cam = new THREE.PerspectiveCamera(30, 1, 0.01, 100);
+    for (const tile of document.querySelectorAll(".tile")) {
+      const type = tile.dataset.type;
+      const spec = { type, color: MODEL_COLORS[type] || (type === "light" ? "#fff4d6" : "#9fb4ff"), metalness: 0.1, roughness: 0.5 };
+      const obj = buildObject(spec);
+      if (type === "light") obj.scale.setScalar(4);
+      s.add(obj);
+      const box = new THREE.Box3().setFromObject(obj), c = box.getCenter(new THREE.Vector3());
+      const radius = box.getBoundingSphere(new THREE.Sphere()).radius || 1;
+      cam.position.copy(c).add(new THREE.Vector3(1, 0.75, 1.25).normalize().multiplyScalar(radius / Math.sin(THREE.MathUtils.degToRad(15)) * 1.02));
+      cam.lookAt(c);
+      r.render(s, cam);
+      const img = new Image(); img.src = r.domElement.toDataURL("image/png"); img.alt = type;
+      tile.firstChild.replaceWith(img);
+      s.remove(obj); disposeOwned(obj);
+    }
+    r.dispose(); r.forceContextLoss();
+  }
+
+  // ── Saving and opening scenes ────────────────────────────────────────────
+  // Inside IRA a Python bridge writes to Application/assets/studio_scenes/.
+  // Opened straight in a browser, Save downloads the file and Open reads one.
+  let bridge = null;
+  if (window.qt && window.qt.webChannelTransport) {
+    const tag = document.createElement("script");
+    tag.src = "qrc:///qtwebchannel/qwebchannel.js";
+    tag.onload = () => new QWebChannel(qt.webChannelTransport, ch => { bridge = ch.objects.studio || null; });
+    document.head.appendChild(tag);
+  }
+  function sceneName() { return $("scene-name").value.trim() || "scene-" + new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-"); }
+  $("scene-name").addEventListener("keydown", e => { if (e.key === "Enter") $("save-btn").click(); e.stopPropagation(); });
+  $("save-btn").onclick = () => {
+    if (!specs.length) { say("Add something before saving."); return; }
+    const name = sceneName(), data = ops.save().data;
+    if (bridge) {
+      bridge.saveScene(name, data, raw => { const r = JSON.parse(raw); say(r.message); if (r.ok) $("scene-name").value = r.name; });
+    } else {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([data], { type: "application/json" }));
+      a.download = name.replace(/\.json$/i, "") + ".json"; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      say(`Saved ${a.download}.`);
+    }
+  };
+  $("open-btn").onclick = () => {
+    if (!bridge) { $("open-file").click(); return; }
+    const list = $("scene-list");
+    if (list.classList.contains("on")) { list.classList.remove("on"); return; }
+    bridge.listScenes(raw => {
+      const names = JSON.parse(raw);
+      list.innerHTML = names.length ? "" : '<div class="note">No saved scenes yet.</div>';
+      for (const n of names) {
+        const row = document.createElement("div"); row.className = "item"; row.textContent = n;
+        row.onclick = () => bridge.loadScene(n, data => {
+          if (!data) { say(`Couldn't open ${n}.`); return; }
+          ops.load({ data }); $("scene-name").value = n; list.classList.remove("on");
+        });
+        list.appendChild(row);
+      }
+      list.classList.add("on");
+    });
+  };
+  $("open-file").onchange = async e => {
+    const f = e.target.files[0]; e.target.value = "";
+    if (!f) return;
+    try { ops.load({ data: await f.text() }); $("scene-name").value = f.name.replace(/\.json$/i, ""); }
+    catch (err) { say(`That isn't a studio scene: ${err}`); }
+  };
+
   window.Studio = {
     run(json) {
       try {
@@ -315,6 +881,9 @@
       } catch (e) { return JSON.stringify({ ok: false, message: String(e) }); }
     },
     takeExport() { const e = window.__export; window.__export = null; return e ? JSON.stringify(e) : ""; },
+    // For tests and tools: resolves once every import has finished loading.
+    whenIdle() { return Promise.all(Object.values(ASSETS).map(a => a.ready)).then(() => loadingCount); },
+    importFiles,
   };
 
   // ── Mouse and keyboard ───────────────────────────────────────────────────
@@ -323,17 +892,26 @@
   renderer.domElement.addEventListener("pointerdown", e => { down = [e.clientX, e.clientY]; });
   renderer.domElement.addEventListener("pointerup", e => {
     if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
+    if (gizmo.dragging || gizmo.axis) return;            // clicked the gizmo, not the scene
     mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
     ray.setFromCamera(mouse, camera);
-    const hit = ray.intersectObjects(content.children, false)[0];
-    selected = hit ? hit.object.userData.spec : null; rebuild();
+    const hit = ray.intersectObjects(content.children, true)[0];
+    let o = hit && hit.object;
+    while (o && o.parent !== content) o = o.parent;
+    select(o ? o.userData.spec : null);
     if (selected) say(`Selected ${selected}.`);
   });
   addEventListener("keydown", e => {
-    if (e.key === "Delete" && selected) ops.delete({ target: selected });
-    else if (e.ctrlKey && e.key.toLowerCase() === "z") ops.undo();
-    else if (e.ctrlKey && e.key.toLowerCase() === "y") ops.redo();
-    else if (e.ctrlKey && e.key.toLowerCase() === "d") { e.preventDefault(); ops.duplicate({ target: selected }); }
+    if (e.target.tagName === "INPUT" && e.target.type === "text") return;
+    const k = e.key.toLowerCase();
+    if ((e.key === "Delete" || e.key === "Backspace") && selected) ops.delete({ target: selected });
+    else if (e.key === "Escape") select(null);
+    else if (e.ctrlKey && k === "z") ops.undo();
+    else if (e.ctrlKey && k === "y") ops.redo();
+    else if (e.ctrlKey && k === "d") { e.preventDefault(); ops.duplicate({ target: selected }); }
+    else if (!e.ctrlKey && k === "w") setMode("translate");
+    else if (!e.ctrlKey && k === "e") setMode("rotate");
+    else if (!e.ctrlKey && k === "r") setMode("scale");
   });
   addEventListener("resize", () => {
     camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); invalidate();
@@ -344,6 +922,7 @@
     controls.update();                       // fires "change" while damping settles
     if (dirty) { dirty = false; renderer.render(scene, camera); }
   })();
+  buildLibrary();
   rebuild();
 })();
 </script>
