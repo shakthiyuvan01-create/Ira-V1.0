@@ -124,7 +124,7 @@ class SafetySwitchTests(_Base):
         self.assertFalse(mouse_control.is_enabled())
         for text in ("click", "move the mouse to the center", "scroll down", "drag to 10 10"):
             reply = mouse_intents.handle(mouse_intents.match(text))
-            self.assertIn("Mouse control is off", reply, text)
+            self.assertIn("Computer control is off", reply, text)
         self.assertEqual(self.mouse.calls, [])
 
     def test_voice_cannot_switch_on_but_can_switch_off(self):
@@ -225,7 +225,7 @@ class ComputerControlGateTests(_Base):
     def test_llm_mouse_actions_are_gated(self):
         from actions import computer_control as cc
         reply = cc.computer_control({"action": "click", "x": 1, "y": 1})
-        self.assertIn("Mouse control is off", reply)
+        self.assertIn("Computer control is off", reply)
         self.assertEqual(self.mouse.calls, [])
 
 

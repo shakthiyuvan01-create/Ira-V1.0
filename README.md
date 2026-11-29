@@ -282,6 +282,20 @@ Run **`Launch IRA (debug).bat`** and read the error in the black window, or open
 Python isn't on PATH. Re-run the Python installer, choose **Modify**, and tick **Add Python to environment variables**. Or reinstall with **Add python.exe to PATH** ticked.
 </details>
 
+### Let IRA do a task on your PC
+
+Give IRA a list of steps and it works through them on screen, one action at a time: it reads the window in front, looks at a screenshot, decides the next click or keystroke with your AI provider (Gemini first), does it, and checks the result.
+
+1. Turn on **COMPUTER CONTROL** (left panel, or Ctrl+Shift+M).
+2. Say or type **"Do this task:"** followed by the steps, or paste a numbered list that starts with an action ("1. Open Arduino IDE …").
+3. The COMPUTER CONTROL button shows which step IRA is on. Every action is also written to the activity log.
+
+To stop it, **press Esc**, say "stop the task", switch COMPUTER CONTROL off, or throw the cursor into a screen corner.
+
+What it can do: start and switch apps, click buttons and menus, type into fields, press keys and shortcuts, scroll, wait, create folders, find a file in your folders and paste its whole contents (for example a sketch into Arduino IDE). It never clicks IRA's own window, only creates or reads files inside your user folder, and stops after 60 actions. When a step needs you, such as plugging in a board or checking an LED, it stops and asks.
+
+Tips: keep IRA's window to one side so the app you are working in is visible, and give clear numbered steps. Tasks use your vision AI provider, so they need an internet connection and a working Gemini (or other vision) key.
+
 ### Searching and opening websites by voice
 
 - "Open Chrome and search for Reddit": IRA shows the Google results in Chrome, then opens reddit.com.
@@ -297,7 +311,7 @@ The top result comes from a web search, so this never moves your mouse and works
 
 IRA can move and click your mouse, but only while you allow it. Mouse control is **off every time IRA starts**.
 
-- **Turn it on:** click **MOUSE CONTROL** in the left panel or press **Ctrl+Shift+M** in IRA's window. For safety it can only be switched on at the PC, because IRA also takes commands from Discord, Slack, Telegram and the web dashboard.
+- **Turn it on:** click **COMPUTER CONTROL** in the left panel or press **Ctrl+Shift+M** in IRA's window. For safety it can only be switched on at the PC, because IRA also takes commands from Discord, Slack, Telegram and the web dashboard.
 - **Turn it off:** the same button or shortcut, or say "mouse control off".
 - **Emergency stop:** throw the cursor into any corner of your main screen. IRA stops and switches mouse control off.
 - **Things to say:** "move the mouse to the center", "move the cursor to the top right", "move the mouse to 800 450", "move the mouse left 200", "click", "right click", "double click", "click the center", "scroll down", "scroll up 10", "scroll right", "drag to the center", "drag from top left to 900 500", "start dragging" … "drop", "where is the mouse".

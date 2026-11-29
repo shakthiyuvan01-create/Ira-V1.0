@@ -2416,6 +2416,22 @@ class JarvisLive:
                 return spoken
             return report
 
+        # Task agent: "do this task: 1. open Arduino IDE ... 2. ..." (or a pasted numbered
+        # list of steps) runs in the background, one look-and-act step at a time.
+        try:
+            from core import task_agent
+            if task_agent.is_stop_command(command):
+                return "Stopping the task." if task_agent.stop_current() else "No task is running."
+            task_text = task_agent.match_task(text)
+            if task_text:
+                def _task_finished(result, _self=self):
+                    _self.ui.write_log(f"IRA: {result.message}")
+                    append_chat("IRA", result.message)
+                    _self.speak(result.message)
+                return task_agent.start(task_text, log=self.ui.write_log, finished=_task_finished)
+        except Exception as task_error:
+            print(f"[TaskAgent] skipped: {task_error}")
+
         # Browser tasks: "open Chrome and search for Reddit" shows the results, then opens
         # reddit.com. Must run before the "open chrome/youtube" shortcut at the end of this
         # method, which would otherwise just open Chrome and drop the search.

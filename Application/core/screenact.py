@@ -213,6 +213,14 @@ def available() -> tuple[bool, str]:
     """Is actuation possible here at all? ((True, "") when it is.)"""
     if not _HAS_PYAUTOGUI:
         return False, "pyautogui is not installed. Run: pip install pyautogui"
+    # The user's COMPUTER CONTROL switch (off at every launch) covers every click,
+    # keystroke and scroll the assistant sends, not only the voice mouse commands.
+    try:
+        from core import mouse_control
+        if not mouse_control.is_enabled():
+            return False, mouse_control.OFF_MESSAGE
+    except ImportError:
+        pass
     return _permitted()
 
 

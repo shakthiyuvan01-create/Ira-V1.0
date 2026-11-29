@@ -4173,10 +4173,11 @@ class MainWindow(QMainWindow):
         lay.addWidget(screen_btn)
 
         # Mouse control safety switch: off at every launch; Ctrl+Shift+M flips it.
-        self._mouse_btn = _IconButton("MOUSE CONTROL OFF", "mouse-pointer",
+        self._mouse_btn = _IconButton("COMPUTER CONTROL OFF", "mouse-pointer",
                                       color=C.TEXT_DIM, fixed_h=30)
-        self._mouse_btn.setToolTip("Let IRA move and click your mouse by voice (Ctrl+Shift+M). "
-                                   "Slam the cursor into a screen corner to stop it instantly.")
+        self._mouse_btn.setToolTip("Let IRA click, type and scroll on your PC (Ctrl+Shift+M). "
+                                   "Esc stops a running task; slam the cursor into a screen "
+                                   "corner to stop everything instantly.")
         self._mouse_btn.clicked.connect(self._toggle_mouse_control)
         lay.addWidget(self._mouse_btn)
         try:
@@ -4185,6 +4186,19 @@ class MainWindow(QMainWindow):
                 lambda on: self._invoke_sig.emit(self._style_mouse_btn))
         except Exception as e:
             print(f"[UI] Mouse control unavailable: {e}")
+        # While a task runs, the same button shows which step IRA is on.
+        self._task_status = ""
+        try:
+            from core import task_agent
+
+            def _on_task_status(text):
+                def _apply():
+                    self._task_status = text
+                    self._style_mouse_btn()
+                self._invoke_sig.emit(_apply)
+            task_agent.add_status_listener(_on_task_status)
+        except Exception as e:
+            print(f"[UI] Task agent unavailable: {e}")
         self._style_mouse_btn()
 
         fs_btn = _IconButton("FULLSCREEN  [F11]", "maximize", color=C.TEXT_DIM, fixed_h=26)
@@ -4523,8 +4537,8 @@ class MainWindow(QMainWindow):
             self._log.append_log(f"SYS: Mouse control unavailable: {e}")
             return
         self._style_mouse_btn()
-        self._log.append_log("SYS: Mouse control ON — say \"mouse control off\" or press Ctrl+Shift+M to stop."
-                             if on else "SYS: Mouse control OFF.")
+        self._log.append_log("SYS: Computer control ON — say \"computer control off\" or press Ctrl+Shift+M to stop."
+                             if on else "SYS: Computer control OFF.")
 
     def _style_mouse_btn(self):
         btn = getattr(self, "_mouse_btn", None)
@@ -4535,11 +4549,17 @@ class MainWindow(QMainWindow):
             on = mouse_control.is_enabled()
         except Exception:
             on = False
-        if on:
-            btn.set_text("MOUSE CONTROL ON")
+        task = getattr(self, "_task_status", "")
+        if on and task:
+            label = task if len(task) <= 44 else task[:43] + "…"
+            btn.set_text(f"{label}  [Esc stops]")
+            btn.set_color(C.WARN)
+            btn.setToolTip(task)
+        elif on:
+            btn.set_text("COMPUTER CONTROL ON")
             btn.set_color(C.WARN)
         else:
-            btn.set_text("MOUSE CONTROL OFF")
+            btn.set_text("COMPUTER CONTROL OFF")
             btn.set_color(C.TEXT_DIM)
 
     def _style_mute_btn(self):
