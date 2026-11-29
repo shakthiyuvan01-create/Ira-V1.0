@@ -111,7 +111,9 @@ def _clean(text: str) -> str:
 
 def _bare(text: str) -> str:
     text = re.sub(r"[.!?]+$", "", text).strip()
-    return re.sub(r"\s+(?:please|now|for me)$", "", text, flags=re.IGNORECASE).strip()
+    text = re.sub(r"\s+(?:please|now|for me)$", "", text, flags=re.IGNORECASE).strip()
+    # "computer control" is the same switch as "mouse control".
+    return re.sub(r"\bcomputer\s+control\b", "mouse control", text, flags=re.IGNORECASE)
 
 
 def _amount(raw: str | None, steps: dict) -> int:
@@ -214,13 +216,13 @@ def handle(params: dict) -> str:
     if action == "toggle":
         if not params.get("on"):
             mouse_control.set_enabled(False)
-            return "Mouse control is off."
+            return "Computer control is off."
         if mouse_control.is_enabled():
-            return "Mouse control is already on."
+            return "Computer control is already on."
         # Commands also arrive from Discord, Slack, Telegram and the web dashboard,
         # so only someone at the PC can switch mouse control on.
-        return ("For safety, mouse control can only be switched on at your PC: click "
-                "MOUSE CONTROL in IRA's left panel or press Ctrl+Shift+M.")
+        return ("For safety, computer control can only be switched on at your PC: click "
+                "COMPUTER CONTROL in IRA's left panel or press Ctrl+Shift+M.")
     try:
         if action == "where":
             if not mouse_control.is_enabled():

@@ -11,7 +11,7 @@ The search page opens first so you see what IRA searched; the top result then
 opens in the same browser. The top result comes from a web search (DuckDuckGo,
 the same one IRA's web_search tool uses), so no pixel-guessing or clicking is
 needed and it works whatever the screen layout. No mouse or keyboard is used,
-so this works with MOUSE CONTROL off, like "open YouTube" always has.
+so this works with COMPUTER CONTROL off, like "open YouTube" always has.
 """
 from __future__ import annotations
 

@@ -4,7 +4,7 @@ Every mouse action IRA takes on the user's behalf goes through this module, so
 one switch can stop all of it:
 
   * Mouse control is OFF every time IRA starts. Only the user at the PC can turn
-    it on, with the MOUSE CONTROL button or Ctrl+Shift+M. Voice or chat can only
+    it on, with the COMPUTER CONTROL button or Ctrl+Shift+M. Voice or chat can only
     turn it off, because commands also arrive from Discord, Slack and the web.
   * Turning it off releases any button IRA is holding down.
   * PyAutoGUI's failsafe stays on: slam the cursor into a corner of the main
@@ -42,7 +42,7 @@ class MouseControlOff(RuntimeError):
     """Raised when a mouse action is asked for while mouse control is off."""
 
 
-OFF_MESSAGE = ("Mouse control is off. Turn it on with the MOUSE CONTROL button "
+OFF_MESSAGE = ("Computer control is off. Turn it on with the COMPUTER CONTROL button "
                "in IRA's left panel, or press Ctrl+Shift+M.")
 
 
