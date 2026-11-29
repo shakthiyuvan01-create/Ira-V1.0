@@ -126,6 +126,34 @@ class LoopTests(_Base):
         self.assertEqual((result.status, result.steps), ("limit", 3))
 
 
+class BusyAITests(_Base):
+    def test_waits_and_retries_when_the_vision_ai_is_busy(self):
+        replies = [RuntimeError("no vision provider answered (gemini: 503 UNAVAILABLE)"),
+                   RuntimeError("no vision provider answered (gemini: 503 UNAVAILABLE)"),
+                   '{"action":"press","keys":"enter"}', '{"action":"done","summary":"ok"}']
+
+        def decide(prompt, image):
+            r = replies.pop(0)
+            if isinstance(r, Exception):
+                raise r
+            return r
+        waits = []
+        with mock.patch.object(TaskAgent, "_sleep", lambda self, s: waits.append(s)):
+            result = self.agent(decide, retry_waits=(3, 6)).run()
+        self.assertEqual(result.status, "done")
+        self.assertEqual(self.act.calls, [("press", "enter")])
+        self.assertEqual(waits[:2], [3, 6])
+
+    def test_stops_cleanly_if_the_ai_stays_busy(self):
+        def decide(prompt, image):
+            raise RuntimeError("no vision provider answered (gemini: 503 UNAVAILABLE)")
+        with mock.patch.object(TaskAgent, "_sleep", lambda self, s: None):
+            result = self.agent(decide, retry_waits=(1, 1)).run()
+        self.assertEqual(result.status, "failed")
+        self.assertIn("overloaded", result.message)
+        self.assertEqual(self.act.calls, [])
+
+
 class SafetyTests(_Base):
     def test_refuses_when_computer_control_is_off(self):
         mouse_control.set_enabled(False)
@@ -186,6 +214,19 @@ class RecognitionTests(unittest.TestCase):
         self.assertEqual(task_agent.match_task("Ira, follow these steps\n" + self.STEPS), self.STEPS)
         self.assertEqual(task_agent.match_task(self.STEPS), self.STEPS)
         self.assertTrue(task_agent.match_task("do this task: open notepad and type hello"))
+
+    def test_pasted_steps_without_numbers(self):
+        # Exactly how the steps arrived from the chat box on the user's PC.
+        pasted = ("Open Arduino IDE and go to File → Preferences.\n"
+                  "In Sketchbook location, enter C:\\Users\\shakt\\ArduinoProjects and click OK.\n"
+                  "Close Arduino IDE and open it again.\n"
+                  "Click the books icon on the left to open Library Manager. Install these:\n"
+                  "LiquidCrystal I2C by Frank de Brabander\n"
+                  "DHT sensor library by Adafruit (click Install All if asked)\n"
+                  "Add the code: open smart_village.ino, copy all of it, and paste it into a new sketch.")
+        self.assertEqual(task_agent.match_task(pasted), pasted)
+        self.assertIsNone(task_agent.match_task("Open the pod bay doors?\nplease\nnow"))
+        self.assertIsNone(task_agent.match_task("open chrome\nwhat is this\nhello there"))
 
     def test_not_a_task(self):
         for text in ("open chrome", "what are the steps to bake bread?",
