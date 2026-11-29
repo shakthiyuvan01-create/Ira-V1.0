@@ -127,9 +127,15 @@ def observe_screen() -> Observation:
         elements[el.eid] = el
         state = "" if el.enabled else " (disabled)"
         lines.append(f"{el.eid}: {el.role} {name[:70]!r}{state}")
-    obs = Observation(app=view.app, title=view.title,
-                      elements_text="\n".join(lines) or "(no named controls could be read; use x/y)",
-                      elements=elements)
+    if view.source == "self":
+        text = ("(IRA's own window is in front. Launch or focus the program the task is in; "
+                "never click IRA's window.)")
+    elif lines:
+        text = "\n".join(lines)
+    else:
+        text = ("(no named controls could be read" + (f": {view.reason}" if view.reason else "")
+                + ". Use x/y on the screenshot.)")
+    obs = Observation(app=view.app, title=view.title, elements_text=text, elements=elements)
     try:
         image, monitor, px = screenview.capture(screenview.monitor_rect(view))
         image = image.convert("RGB")
@@ -268,7 +274,8 @@ class TaskAgent:
                  stop: threading.Event | None = None,
                  max_steps: int = MAX_STEPS,
                  pause: float = _STEP_PAUSE_S,
-                 watch_esc: bool = True):
+                 watch_esc: bool = True,
+                 retry_waits: tuple[float, ...] = (3, 6, 12, 24, 30)):
         self.task = task.strip()
         self.observe = observe
         self.decide = decide
@@ -278,6 +285,7 @@ class TaskAgent:
         self.max_steps = max_steps
         self.pause = pause
         self.watch_esc = watch_esc
+        self.retry_waits = tuple(retry_waits)
         self.history: list[str] = []
         self.extra = ""
         if act is None:
@@ -390,6 +398,7 @@ class TaskAgent:
             self._esc.start()
         steps = 0
         failures = 0
+        busy = 0
         try:
             while steps < self.max_steps:
                 self._check()
@@ -405,11 +414,30 @@ class TaskAgent:
                     actions=ACTIONS_HELP,
                 )
                 self.extra = ""
+                # The planner must SEE the screen, so only vision models are asked
+                # (core/vision). When they are busy (Gemini 503s at peak times) the
+                # agent waits and asks again rather than handing the task to a
+                # text-only chat model, which can only tell the user to do it by hand.
                 try:
-                    action = parse_action(self.decide(prompt, obs.image_b64))
+                    reply = self.decide(prompt, obs.image_b64)
+                except Exception as exc:
+                    busy += 1
+                    if busy > len(self.retry_waits):
+                        return TaskResult(
+                            "failed",
+                            f"The vision AI isn't answering right now ({_short_error(exc)}), so I paused "
+                            f"after {steps} actions. Say the task again in a minute and I'll start over.",
+                            steps, self.history)
+                    wait = self.retry_waits[busy - 1]
+                    self.progress(steps, f"AI busy, retrying in {wait:g}s")
+                    self._sleep(wait)
+                    continue
+                busy = 0
+                try:
+                    action = parse_action(reply)
                 except Exception as exc:
                     failures += 1
-                    self.history.append(f"(could not get a usable action: {str(exc)[:120]})")
+                    self.history.append(f"(your last reply had no usable JSON action: {str(exc)[:100]})")
                     if failures >= 3:
                         return TaskResult("failed", f"The AI stopped answering usefully: {exc}",
                                           steps, self.history)
@@ -464,6 +492,18 @@ class TaskAgent:
         finally:
             if self._esc:
                 self._esc.finished.set()
+
+
+def _short_error(exc: Exception) -> str:
+    text = str(exc)
+    for code, words in (("503", "the service is overloaded"), ("429", "the free quota is used up"),
+                        ("RESOURCE_EXHAUSTED", "the free quota is used up"),
+                        ("401", "the API key was refused"), ("403", "the API key was refused")):
+        if code in text:
+            return words
+    if "no vision provider" in text:
+        return "no vision AI is set up or reachable"
+    return text[:120]
 
 
 def describe_action(action: dict) -> str:
@@ -587,6 +627,26 @@ STOP_RE = re.compile(
 )
 
 
+_STEP_VERB = (r"(?:open|launch|start|go|click|press|type|enter|create|run|install|close|select|"
+              r"find|add|copy|paste|save|upload|search|navigate|choose|set|in|then|next)")
+_LINE_STEP = re.compile(r"^\s*(?:[-*•]\s*|\d{1,2}[.)]\s*)?" + _STEP_VERB + r"\b", re.IGNORECASE)
+_FIRST_STEP = re.compile(r"^\s*(?:[-*•]\s*|\d{1,2}[.)]\s*)?(?:open|launch|start|go\s+to|click)\b",
+                         re.IGNORECASE)
+
+
+def _looks_like_steps(text: str) -> bool:
+    """Pasted instructions without "do this task": several lines, the first an
+    action on an app ("Open Arduino IDE and ..."), most of them commands."""
+    lines = [ln for ln in text.splitlines() if ln.strip()]
+    if len(lines) < 3 or not _FIRST_STEP.match(lines[0]):
+        return False
+    if re.search(r"\?\s*$", lines[0]) or re.match(r"^\s*(?:how|what|why|can|should|is|are)\b",
+                                                   lines[0], re.IGNORECASE):
+        return False
+    commands = sum(1 for ln in lines if _LINE_STEP.match(ln))
+    return commands >= 2 and commands * 2 >= len(lines) - 1
+
+
 def match_task(text: str) -> str | None:
     """The task text if `text` asks IRA to carry out steps on the PC, else None."""
     text = str(text or "").strip()
@@ -598,6 +658,8 @@ def match_task(text: str) -> str | None:
         return body if len(body) >= 8 else None
     # A pasted numbered list whose first step is an action ("1. Open Arduino IDE ...").
     if len(_NUMBERED.findall(text)) >= 2 and _ACTION_START.search(text):
+        return text
+    if _looks_like_steps(text):
         return text
     return None
 

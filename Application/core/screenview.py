@@ -1997,6 +1997,13 @@ def look(*, budget_s: float = SCAN_BUDGET_S, allow_ocr: bool = True) -> View:
     bounds = _logical_screen()
 
     app, title, pid, handle = _foreground()
+    # Windows reports no foreground window for a moment while focus moves (just
+    # after an app launches or a window is raised). Ask again before giving up.
+    tries = 0
+    while not handle and tries < 6 and time.monotonic() < deadline:
+        time.sleep(0.15)
+        tries += 1
+        app, title, pid, handle = _foreground()
     view = View(os_name=_OS, app=app, title=title, pid=pid, bounds=bounds)
     # Carried by every reading, including the ones that return early, because
     # "is the right thing open somewhere" has to stay answerable even when the
@@ -2055,9 +2062,15 @@ def look(*, budget_s: float = SCAN_BUDGET_S, allow_ocr: bool = True) -> View:
             elif _OS == "linux" and _HAS_ATSPI:
                 elements = _scan_linux(handle, deadline)
                 view.source = "atspi"
-            else:
+            elif missing_packages():
                 reason = ("no accessibility package is installed for this "
                           "platform: " + ", ".join(missing_packages()))
+            else:
+                # The package is there; what is missing is a window to read. This
+                # used to say "no accessibility package is installed", which sent
+                # the model (and the user) chasing an install that was never needed.
+                reason = ("no window is in front right now (focus was moving); "
+                          "focus or launch the program and look again")
 
             if elements and not view.window_rect[2]:
                 # The platform would not give the window's rectangle directly;
