@@ -102,6 +102,10 @@ RULES
   Try another way (another name, keyboard shortcut, x/y on the screenshot).
 - Prefer keyboard shortcuts and direct ways in: e.g. ctrl+l then type a URL in a browser,
   ms-settings: links for Windows settings, the app's own search box.
+- Writing an email in Gmail: open_url
+  https://mail.google.com/mail/?view=cm&fs=1&to=<address>&su=<subject>&body=<body> (URL-encoded)
+  opens a filled-in draft in one step. Gmail has no priority/importance setting: say so in the
+  summary instead of searching for one. Never press Send unless the task says to send.
 - "done" only when the screenshot shows the task finished; put it alone in the batch.
 - To put long code or text into an editor, use paste_file (after ctrl+a if it must replace
   everything), never type it out.
@@ -941,11 +945,22 @@ def _looks_like_steps(text: str) -> bool:
     return commands >= 2 and commands * 2 >= len(lines) - 1
 
 
+_TASK_SUFFIX = re.compile(
+    r"[\s,.;:!-]*(?:please\s+)?(?:do|perform|complete|run)\s+(?:this|the|that)\s+ta(?:s)?k[s]?\s*[.!]*\s*$",
+    re.IGNORECASE,
+)
+
+
 def match_task(text: str) -> str | None:
     """The task text if `text` asks IRA to carry out steps on the PC, else None."""
     text = str(text or "").strip()
     if not text:
         return None
+    # "Open Gmail and write ... . Do this task" (the request first, the ask last).
+    m = _TASK_SUFFIX.search(text)
+    if m and m.start() > 0:
+        body = text[:m.start()].strip()
+        return body if len(body) >= 8 else None
     m = _TASK_PREFIX.match(text)
     if m:
         body = text[m.end():].strip()

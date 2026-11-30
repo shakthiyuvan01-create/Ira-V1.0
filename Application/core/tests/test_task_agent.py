@@ -264,6 +264,10 @@ class RecognitionTests(unittest.TestCase):
         self.assertEqual(task_agent.match_task("Ira, follow these steps\n" + self.STEPS), self.STEPS)
         self.assertEqual(task_agent.match_task(self.STEPS), self.STEPS)
         self.assertTrue(task_agent.match_task("do this task: open notepad and type hello"))
+        ask = ("Open Gmail and write the Gmail to someone@example.com that I am busy. "
+               "The subject is \"I am busy,\" and the order is high. Just okay. do this tak")
+        self.assertTrue(task_agent.match_task(ask).startswith("Open Gmail"))
+        self.assertTrue(task_agent.match_task("open notepad and type hi, do this task."))
 
     def test_pasted_steps_without_numbers(self):
         # Exactly how the steps arrived from the chat box on the user's PC.
