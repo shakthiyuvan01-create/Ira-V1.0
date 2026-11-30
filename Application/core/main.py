@@ -3240,6 +3240,30 @@ class JarvisLive:
 
     # ── Barge-in: hold IRA's voice while the user talks ────────────────────────
 
+    def _english_only_listening(self) -> bool:
+        try:
+            from core.language_gate import english_only_enabled
+            return english_only_enabled()
+        except Exception:
+            return False
+
+    def _cancel_reply_for_user(self) -> None:
+        """Stop IRA's current reply because the user said something new."""
+        from core import tts as _tts
+        self._silence()
+        _tts.resume_playback()
+        self.set_speaking(False)
+        self.ui.write_log("SYS: You spoke over IRA, so she stopped to listen.")
+
+    def _cancel_reply_for_english_speech(self, text: str) -> None:
+        """English-only barge-in: an English request spoken over IRA ends her reply."""
+        if not (self._barge_in_enabled and self._barge_paused):
+            return
+        if not self._english_only_listening():
+            return   # the voice-length rule in _on_user_voice already handled it
+        print(f"[Barge-in] English request over IRA; reply cancelled: {text!r}")
+        self._cancel_reply_for_user()
+
     def _on_user_voice(self, event, vad=None) -> None:
         """React to the microphone's voice detector (runs on the audio thread)."""
         from core import tts as _tts
@@ -3255,13 +3279,14 @@ class JarvisLive:
                 self.ui.set_state("LISTENING")
                 print("[Barge-in] user speaking; IRA paused")
             return
-        if self._barge_paused and event.speaking and event.duration >= self._barge_cut_s:
+        if (self._barge_paused and event.speaking and event.duration >= self._barge_cut_s
+                and not self._english_only_listening()):
             # Not a cough or an "mm-hm": the user is saying something new.
+            # With English-only listening the reply is only cancelled once an
+            # English transcript arrives (see _cancel_reply_for_english_speech),
+            # so Telugu/Hindi talk or a TV in the room just pauses IRA.
             print(f"[Barge-in] user spoke {event.duration:.1f}s; reply cancelled")
-            self._silence()
-            _tts.resume_playback()
-            self.set_speaking(False)
-            self.ui.write_log("SYS: You spoke over IRA, so she stopped to listen.")
+            self._cancel_reply_for_user()
             return
         if event.ended and self._barge_paused:
             self._barge_paused = False
@@ -4558,6 +4583,7 @@ class JarvisLive:
                         if text and not self.ui.muted:
                             if not self._passes_language_gate(text):
                                 continue
+                            self._cancel_reply_for_english_speech(text)
                             self._on_text_command(text)
             except asyncio.CancelledError:
                 raise
