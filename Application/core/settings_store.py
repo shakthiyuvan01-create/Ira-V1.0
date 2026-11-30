@@ -96,6 +96,36 @@ def _set_env_file(key: str, value: str) -> None:
         pass
 
 
+# ── Voice ───────────────────────────────────────────────────────────────────
+
+# (label, multiplier) choices shown in Settings -> Audio -> Speech speed.
+SPEECH_SPEEDS = (
+    ("Relaxed (0.9x)", 0.9),
+    ("Normal (1.0x)", 1.0),
+    ("Fast (1.2x)", 1.2),
+    ("Faster (1.4x)", 1.4),
+    ("Very fast (1.6x)", 1.6),
+)
+
+
+def load_speech_speed() -> float:
+    """IRA's speaking-rate multiplier (api_keys.json "speech_speed", default 1.2)."""
+    from core.tts import speech_speed
+    return speech_speed(_read_json(API_FILE))
+
+
+def save_speech_speed(value: float) -> dict:
+    """Store the speaking rate; the voice picks it up on the next reply."""
+    from core.tts import speech_speed
+    cfg = _read_json(API_FILE)
+    cfg["speech_speed"] = speech_speed({"speech_speed": value})
+    try:
+        _write_json(API_FILE, cfg)
+        return {"saved": ["Speech speed"], "errors": []}
+    except OSError as e:
+        return {"saved": [], "errors": [f"Could not save speech speed: {e}"]}
+
+
 # ── User profile (memory/USER.md) ───────────────────────────────────────────
 
 def _memory_store():

@@ -5,10 +5,15 @@ import json
 import sys
 import traceback
 import concurrent.futures
+import contextvars
 from datetime import datetime
 from types import SimpleNamespace
 import time
 from pathlib import Path
+
+# The SpeechFeed of the reply being generated in this asyncio task, if any.
+# Streaming chat code feeds text into it so IRA starts talking early.
+_REPLY_SPEECH: "contextvars.ContextVar" = contextvars.ContextVar("ira_reply_speech", default=None)
 
 # ── Make the project root importable (main.py now lives in core/) ──────────
 _PROJECT_ROOT = str(Path(__file__).resolve().parent.parent)
@@ -1714,58 +1719,90 @@ class JarvisLive:
             # reply is still being synthesised or downloaded cancels it.
             token = _tts.current_token()
 
-        # Check if premium voice mode is active
+        route, tts_config = self._voice_route()
+        target = {
+            "premium": self._speak_elevenlabs,
+            "gemini": self._speak_gemini_tts,
+            "configured": self._speak_configured_tts,
+        }[route]
+        args = ((text, generation, token) if route == "premium" else
+                (text.strip(), generation, tts_config, token) if route == "gemini" else
+                (text.strip(), tts_config, generation, token))
+        # Off the caller's thread: speaking must never block the asyncio loop.
+        threading.Thread(target=target, args=args, daemon=True,
+                         name=f"IRA-{route}-TTS").start()
+
+    def _voice_route(self) -> tuple[str, dict]:
+        """Which voice speaks: ('premium'|'gemini'|'configured', api_keys config)."""
+        import json as _json
         try:
             cfg_path = BASE_DIR / "core" / "persona" / "persona_config.json"
             if cfg_path.exists():
-                import json as _json
                 _cfg = _json.loads(cfg_path.read_text(encoding="utf-8"))
                 if _cfg.get("tts_mode") == "elevenlabs":
-                    # Off the caller's thread: this used to block the asyncio
-                    # loop (and every reply) for the whole utterance.
-                    threading.Thread(
-                        target=self._speak_elevenlabs,
-                        args=(text, generation, token),
-                        daemon=True,
-                        name="IRA-ElevenLabs-TTS",
-                    ).start()
-                    return
+                    return "premium", {}
         except Exception:
             pass
-
-        # Honor the TTS provider selected in api_keys.json. This used to be
-        # ignored by the main voice path, which always tried Gemini first and
-        # only reached Edge TTS after a Gemini error.
+        # Honor the TTS provider selected in api_keys.json.
         try:
             cfg_path = BASE_DIR / "core" / "config" / "api_keys.json"
-            import json as _json
             tts_config = _json.loads(cfg_path.read_text(encoding="utf-8"))
-            engine_name = str(tts_config.get("tts_engine", "gemini")).strip().lower()
-            if engine_name == "gemini":
-                threading.Thread(
-                    target=self._speak_gemini_tts,
-                    args=(text.strip(), generation, tts_config, token),
-                    daemon=True,
-                    name="IRA-Gemini-TTS",
-                ).start()
-                return
-            if engine_name in {"fishaudio", "elevenlabs", "kokoro", "edgetts"}:
-                threading.Thread(
-                    target=self._speak_configured_tts,
-                    args=(text.strip(), tts_config, generation, token),
-                    daemon=True,
-                    name="IRA-Configured-TTS",
-                ).start()
-                return
         except Exception as e:
             print(f"[TTS] Could not load configured voice provider: {e}")
+            return "gemini", {}
+        engine_name = str(tts_config.get("tts_engine", "gemini")).strip().lower()
+        if engine_name in {"fishaudio", "elevenlabs", "kokoro", "edgetts"}:
+            return "configured", tts_config
+        return "gemini", tts_config
 
-        threading.Thread(
-            target=self._speak_gemini_tts,
-            args=(text.strip(), generation, {}, token),
-            daemon=True,
-            name="IRA-Gemini-TTS",
-        ).start()
+    def _start_reply_speech(self):
+        """A SpeechFeed for a reply that is still being written by the LLM.
+
+        Text fed into it is spoken as soon as the first phrase is complete,
+        while the model keeps writing; speech starts on the first comma or
+        sentence instead of after the whole answer. Returns None when IRA
+        should stay quiet (STOP pressed, shutting down).
+        """
+        from core import tts as _tts
+        with self._speaking_lock:
+            if self._stop_requested or self._closing:
+                return None
+            generation = self._speech_generation
+            token = _tts.current_token()
+
+        def _clean(piece: str) -> str:
+            spoken = self._clean_text_for_speech(_personalize(piece))
+            # Cleaning strips a trailing full stop; keep it so each part ends
+            # with sentence intonation instead of sounding cut off.
+            if spoken and re.search(r"[.!?][\"'”’)\]*_]*\s*$", piece) and spoken[-1] not in ".!?":
+                spoken += "."
+            return spoken
+
+        feed = _tts.SpeechFeed(
+            clean=_clean,
+            stop_check=lambda: self._speech_cancelled(generation, token),
+        )
+        def _run():
+            # Wait for the first part before choosing a voice, so a reply that
+            # turns out to be only a tool call costs nothing.
+            first = feed.get()
+            if first is None:
+                return
+            feed.prepend([first])
+            feed.spoken_any.set()
+            route, tts_config = self._voice_route()
+            if route == "premium":
+                for part in feed:
+                    if self._speech_cancelled(generation, token):
+                        return
+                    self._speak_elevenlabs(part, generation, token)
+            elif route == "gemini":
+                self._speak_gemini_tts(feed, generation, tts_config, token)
+            else:
+                self._speak_configured_tts(feed, tts_config, generation, token)
+
+        threading.Thread(target=_run, daemon=True, name="IRA-Reply-Speech").start()
+        return feed
 
     @staticmethod
     def _clean_text_for_speech(text: str) -> str:
@@ -1817,9 +1854,12 @@ class JarvisLive:
                 return True
         return _tts.is_stopped(token)
 
-    def _speak_configured_tts(self, text: str, config: dict, generation: int,
+    def _speak_configured_tts(self, text, config: dict, generation: int,
                               token: int | None = None) -> None:
-        """Run the cached configured TTS engine, then fall back to local SAPI."""
+        """Run the cached configured TTS engine, then fall back to local SAPI.
+
+        `text` is a string or a SpeechFeed (a reply still being written).
+        """
         from core import tts as _tts
         token = _tts.use_token(token)
         try:
@@ -1836,7 +1876,10 @@ class JarvisLive:
                     # Call the engine directly so provider failures propagate
                     # into the fallback chain (TTSPlayer intentionally logs and
                     # suppresses exceptions for its other callers).
-                    player._engine.speak(text)
+                    if isinstance(text, _tts.SpeechFeed):
+                        _tts.speak_parts(player._engine, text)
+                    else:
+                        player._engine.speak(text)
                     return
                 finally:
                     self.set_speaking(False)
@@ -1847,16 +1890,19 @@ class JarvisLive:
         # (for example, Fish Audio rejecting a request for billing). A local
         # Windows voice avoids waiting on another network TTS service.
         if not self._speech_cancelled(generation, token):
-            self._speak_windows_sapi(text)
+            if isinstance(text, _tts.SpeechFeed):
+                text = text.rest_text()
+            if text.strip():
+                self._speak_windows_sapi(text, _tts.speech_speed(config))
 
     def _get_configured_tts_player(self, config: dict):
         """Create the configured engine once and reuse its loaded model."""
-        from core.tts import create_tts_player
+        from core.tts import create_tts_player, speech_speed
 
         signature = (
             str(config.get("tts_engine", "edgetts")).lower(),
             str(config.get("tts_voice", "")),
-            float(config.get("tts_speed", 1.0)),
+            speech_speed(config),
             str(config.get("fish_audio_model_id", "")),
         )
         with self._tts_engine_lock:
@@ -1884,6 +1930,25 @@ class JarvisLive:
         except Exception as e:
             print(f"[TTS] Voice warmup failed; fallback will be used: {e}")
 
+    @staticmethod
+    def _gemini_tts_style(config: dict | None) -> str:
+        """The Gemini voice style, with a pace instruction from the speech speed setting."""
+        from core.tts import speech_speed
+        style = (config or {}).get(
+            "gemini_tts_style",
+            "Natural, warm, emotionally expressive conversation. Let the emotion fit the meaning; be friendly and engaging by default, gently enthusiastic for good news, and sincere and empathetic for sensitive topics. Use natural pauses, varied pitch and emphasis, and avoid theatrical overacting.",
+        )
+        speed = speech_speed(config)
+        if speed >= 1.45:
+            pace = "Speak very fast, with short pauses, while staying clear."
+        elif speed >= 1.1:
+            pace = "Speak at a brisk, quick pace with short pauses."
+        elif speed <= 0.9:
+            pace = "Speak slowly and calmly."
+        else:
+            pace = ""
+        return f"{style} {pace}".strip()
+
     def _gemini_tts_audio(self, text: str, config: dict | None):
         """One Gemini TTS request -> (int16 samples, sample rate)."""
         import base64
@@ -1905,10 +1970,7 @@ class JarvisLive:
                         "text": text,
                         "annotations": [{
                             "type": "speech_metadata",
-                            "style": (config or {}).get(
-                                "gemini_tts_style",
-                                "Natural, warm, emotionally expressive conversation. Let the emotion fit the meaning; be friendly and engaging by default, gently enthusiastic for good news, and sincere and empathetic for sensitive topics. Use natural pauses, varied pitch and emphasis, and avoid theatrical overacting.",
-                            ),
+                            "style": self._gemini_tts_style(config),
                         }],
                     }],
                 }],
@@ -1976,17 +2038,19 @@ class JarvisLive:
             parts.append(group)
         return parts
 
-    def _speak_gemini_tts(self, text: str, generation: int, config: dict | None = None,
+    def _speak_gemini_tts(self, text, generation: int, config: dict | None = None,
                           token: int | None = None) -> None:
-        """Expressive Gemini speech that starts within a couple of seconds.
+        """Expressive Gemini speech, used only while it is quick.
 
-        The reply is requested in parts (a short opening phrase, then sentence
-        groups), and each part is downloaded while the one before it plays.
-        If Gemini has not returned the first audio within about 2.5 s, or a
-        later part is late, the rest of the reply goes to the local Kokoro
-        voice instead of keeping the user waiting. After a quota error or a
-        slow reply, Gemini voice is skipped for a while.
+        `text` is a string or a SpeechFeed (a reply the LLM is still writing).
+        The reply is requested in parts (a short opening phrase, then
+        sentences), at most two requests ahead, and each part downloads while
+        the one before it plays. If Gemini has not returned the first audio
+        within gemini_tts_first_audio_seconds (default 0.6 s), or a later part
+        is late, the rest goes to the fast local Kokoro voice instead of
+        keeping the user waiting, and Gemini voice is skipped for a while.
         """
+        from collections import deque
         from concurrent.futures import ThreadPoolExecutor
         from core import tts as _tts
 
@@ -1994,41 +2058,63 @@ class JarvisLive:
         if self._speech_cancelled(generation, token):
             return
         cfg = config or {}
-        try:
-            first_wait = float(cfg.get("gemini_tts_first_audio_seconds", 2.5))
-        except (TypeError, ValueError):
-            first_wait = 2.5
-        try:
-            next_wait = float(cfg.get("gemini_tts_gap_seconds", 1.5))
-        except (TypeError, ValueError):
-            next_wait = 1.5
 
-        remaining = text
+        def _seconds(key: str, default: float) -> float:
+            try:
+                return max(0.1, float(cfg.get(key, default)))
+            except (TypeError, ValueError):
+                return default
+
+        first_wait = _seconds("gemini_tts_first_audio_seconds", 0.6)
+        next_wait = _seconds("gemini_tts_gap_seconds", 1.0)
+
+        if isinstance(text, _tts.SpeechFeed):
+            feed = text
+        else:
+            feed = _tts.SpeechFeed.from_parts(self._gemini_speech_parts(text))
+        if feed.stop_check is None:
+            feed.stop_check = lambda: self._speech_cancelled(generation, token)
+
+        pending: "deque[tuple[str, concurrent.futures.Future]]" = deque()
         fallback_to_local = time.monotonic() < getattr(self, "_gemini_tts_until", 0.0)
         if not fallback_to_local:
-            parts = self._gemini_speech_parts(text)
             with self._tts_lock:
                 if self._speech_cancelled(generation, token):
                     return
                 # Not a `with` block: on STOP or a slow reply the executor must
                 # not hold the voice lock while a download finishes in the background.
                 pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="gemini-tts")
+                played_any = False
+                feed_done = False
                 try:
-                    futures = [pool.submit(self._gemini_tts_audio, part, config) for part in parts]
-                    for index, future in enumerate(futures):
-                        remaining = " ".join(parts[index:])
-                        deadline = time.monotonic() + (first_wait if index == 0 else next_wait)
+                    while True:
+                        # Keep up to two requests in flight.
+                        while not feed_done and len(pending) < 2:
+                            part = feed.get(timeout=0 if pending else 0.1)
+                            if part is None:
+                                feed_done = True
+                            elif part:
+                                pending.append((part, pool.submit(self._gemini_tts_audio, part, config)))
+                                continue
+                            break
+                        if self._speech_cancelled(generation, token):
+                            return
+                        if not pending:
+                            if feed_done:
+                                break
+                            continue          # the LLM is still writing
+                        part, future = pending[0]
+                        wait = next_wait if played_any else first_wait
+                        deadline = time.monotonic() + wait
                         while True:
                             try:
-                                samples, sample_rate = future.result(timeout=0.1)
+                                samples, sample_rate = future.result(timeout=0.05)
                                 break
                             except concurrent.futures.TimeoutError:
                                 if self._speech_cancelled(generation, token):
                                     return
                                 if time.monotonic() >= deadline:
-                                    raise TimeoutError(
-                                        f"no audio after {first_wait if index == 0 else next_wait:.1f}s"
-                                    )
+                                    raise TimeoutError(f"no audio after {wait:.1f}s")
                         if self._speech_cancelled(generation, token):
                             return
                         # Marked as speaking only once there is audio to play.
@@ -2036,7 +2122,8 @@ class JarvisLive:
                         # device=None deliberately follows the Windows default output device.
                         if not _tts.play(samples, sample_rate, token=token):
                             return
-                    remaining = ""
+                        played_any = True
+                        pending.popleft()
                 except Exception as e:
                     message = str(e)
                     if any(code in message for code in ("429", "RESOURCE_EXHAUSTED", "quota", "403")):
@@ -2046,7 +2133,7 @@ class JarvisLive:
                     elif isinstance(e, TimeoutError):
                         # Gemini is slow right now: keep replies quick for a few minutes.
                         self._gemini_tts_until = time.monotonic() + 180.0
-                        note = f"Gemini voice was slow ({message}); using the local voice for 3 min."
+                        note = f"Gemini voice was slow ({message}); using the fast local voice for 3 min."
                     else:
                         note = f"Gemini voice failed ({message[:120]}); switching to the local voice."
                     print(f"[Gemini TTS] {note}")
@@ -2059,10 +2146,11 @@ class JarvisLive:
                     pool.shutdown(wait=False, cancel_futures=True)
                     self.set_speaking(False)
         # Only the words not yet spoken go to the local voice, so nothing repeats.
-        if fallback_to_local and remaining.strip() and not self._speech_cancelled(generation, token):
+        if fallback_to_local and not self._speech_cancelled(generation, token):
+            feed.prepend([part for part, _ in pending])
             fallback_config = dict(cfg)
             fallback_config.update(tts_engine="kokoro", tts_voice="af_heart")
-            self._speak_configured_tts(remaining, fallback_config, generation, token)
+            self._speak_configured_tts(feed, fallback_config, generation, token)
 
     def _play_media_on_device(self, path: str) -> None:
         """Decode and play an audio file (MP3/WAV/OGG) on the user-selected
@@ -2120,7 +2208,8 @@ class JarvisLive:
         import subprocess, tempfile, os, threading, shutil
 
         voice = "en-US-AndrewNeural"
-        rate = "+0%"
+        from core import tts as _tts_rate
+        rate = _tts_rate.edge_rate(_tts_rate.speech_speed(self._voice_route()[1]))
         volume = "+0%"
 
         def _talk():
@@ -2165,7 +2254,7 @@ class JarvisLive:
 
         threading.Thread(target=_talk, daemon=True).start()
 
-    def _speak_windows_sapi(self, text: str) -> None:
+    def _speak_windows_sapi(self, text: str, speed: float | None = None) -> None:
         """Use the installed Windows voice locally if online speech fails."""
         if _os.name != "nt":
             return
@@ -2182,6 +2271,10 @@ class JarvisLive:
                 return
             self.set_speaking(True)
             voice = win32com.client.Dispatch("SAPI.SpVoice")
+            try:
+                voice.Rate = _tts.sapi_rate(_tts.speech_speed() if speed is None else speed)
+            except Exception:
+                pass
             voice.Speak(text, 1)  # async so STOP can purge it promptly
             paused = False
             while not _cancelled():
@@ -2238,7 +2331,8 @@ class JarvisLive:
             payload = {
                 "text": text,
                 "model_id": "eleven_multilingual_v2",
-                "voice_settings": {"stability": 0.5, "similarity_boost": 0.75},
+                "voice_settings": {"stability": 0.5, "similarity_boost": 0.75,
+                                   "speed": max(0.7, min(1.2, _tts.speech_speed(self._voice_route()[1])))},
             }
             resp = requests.post(
                 f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}",
@@ -2587,7 +2681,26 @@ class JarvisLive:
 
         # Cap tool chains so a model cannot loop or trigger an unbounded series
         # of desktop actions in response to one utterance.
+        feed = _REPLY_SPEECH.get()
         for _ in range(6):
+            if feed is not None:
+                # Stream the reply: IRA starts speaking the first phrase while
+                # Gemini is still writing the rest.
+                text, calls, model_content = await self._stream_gemini_step(
+                    client, model, contents, config, feed
+                )
+                self.ui.set_ai_provider("gemini")
+                if not calls:
+                    feed.streamed_final = bool(text.strip())
+                    return text.strip()
+                if model_content is not None:
+                    contents.append(model_content)
+                function_parts = []
+                for call in calls[:8]:
+                    function_parts.append(await self._gemini_function_response(call))
+                contents.append(types.Content(role="user", parts=function_parts))
+                continue
+
             response = await client.aio.models.generate_content(
                 model=model, contents=contents, config=config,
             )
@@ -2601,19 +2714,51 @@ class JarvisLive:
                 contents.append(candidates[0].content)
             function_parts = []
             for call in calls[:8]:
-                result = await self._execute_tool(call)
-                payload = dict(getattr(result, "response", {}) or {})
-                value = str(payload.get("result", "Done."))[:18_000]
-                part_args = {
-                    "name": call.name,
-                    "response": {"result": value},
-                }
-                if getattr(call, "id", None):
-                    part_args["id"] = call.id
-                function_parts.append(types.Part.from_function_response(**part_args))
+                function_parts.append(await self._gemini_function_response(call))
             contents.append(types.Content(role="user", parts=function_parts))
 
         return "I stopped after several tool steps to keep this command bounded. Tell me what you want me to do next."
+
+    async def _gemini_function_response(self, call):
+        result = await self._execute_tool(call)
+        payload = dict(getattr(result, "response", {}) or {})
+        value = str(payload.get("result", "Done."))[:18_000]
+        part_args = {
+            "name": call.name,
+            "response": {"result": value},
+        }
+        if getattr(call, "id", None):
+            part_args["id"] = call.id
+        return types.Part.from_function_response(**part_args)
+
+    async def _stream_gemini_step(self, client, model, contents, config, feed):
+        """One streamed Gemini turn -> (text, function_calls, model Content).
+
+        Text is passed to the SpeechFeed as it arrives. All parts are kept
+        as sent (function calls carry thought signatures that the next turn
+        must echo back), so tool chains behave as with generate_content.
+        """
+        text_parts: list[str] = []
+        calls: list = []
+        parts: list = []
+        role = "model"
+        stream = await client.aio.models.generate_content_stream(
+            model=model, contents=contents, config=config,
+        )
+        async for chunk in stream:
+            candidates = getattr(chunk, "candidates", None) or []
+            content = getattr(candidates[0], "content", None) if candidates else None
+            for part in (getattr(content, "parts", None) or []):
+                parts.append(part)
+                if getattr(part, "function_call", None):
+                    calls.append(part.function_call)
+                elif getattr(part, "text", None) and not getattr(part, "thought", False):
+                    text_parts.append(part.text)
+                    feed.feed(part.text)
+            if content is not None and getattr(content, "role", None):
+                role = content.role
+        model_content = types.Content(role=role, parts=parts) if parts else None
+        return "".join(text_parts), calls, model_content
 
     async def _chat_with_compatible_tools(
         self, messages: list[dict], provider, provider_name: str
@@ -2902,6 +3047,7 @@ class JarvisLive:
         self.ui.write_log("IRA: Thinking...")
 
         try:
+            reply_feed = None
             open_result = await self._dispatch_open_command(text)
             if open_result is not None:
                 self.ui.write_log(f"IRA: {open_result}")
@@ -2987,7 +3133,17 @@ class JarvisLive:
             else:
                 # Tool-enabled chat follows AI_PROVIDER_ORDER, so cloud and
                 # local Ollama answers both come from real tool results.
-                response_text = await self._chat_with_provider_chain(messages)
+                # A streaming provider speaks through reply_feed while it writes.
+                reply_feed = self._start_reply_speech()
+                feed_token = _REPLY_SPEECH.set(reply_feed)
+                try:
+                    response_text = await self._chat_with_provider_chain(messages)
+                except BaseException:
+                    if reply_feed is not None:
+                        reply_feed.cancel()
+                    raise
+                finally:
+                    _REPLY_SPEECH.reset(feed_token)
 
             if response_text:
                 code_note = self._save_and_show_code(response_text)
@@ -3013,15 +3169,28 @@ class JarvisLive:
                         }))
                     except Exception:
                         pass
-                # Speak response via neural voice
-                self.speak(spoken_response)
+                # Speak response via neural voice. A streamed reply is already
+                # being spoken: let it finish (code is never read aloud; the
+                # note about it is spoken instead).
+                if reply_feed is not None and reply_feed.streamed_final:
+                    if code_note:
+                        reply_feed.add(spoken_response)
+                    reply_feed.close()
+                else:
+                    if reply_feed is not None:
+                        reply_feed.cancel()
+                    self.speak(spoken_response)
             else:
+                if reply_feed is not None:
+                    reply_feed.cancel()
                 self.ui.write_log("IRA: (no response)")
                 self.ui.set_state("LISTENING")
 
         except Exception as e:
             print(f"[IRA] Chat error: {e}")
             traceback.print_exc()
+            if reply_feed is not None:
+                reply_feed.cancel()
             self.speak_error("text chat", str(e))
             self.ui.set_state("LISTENING")
 
