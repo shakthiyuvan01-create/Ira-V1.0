@@ -333,8 +333,26 @@ def reminder(
     if player:
         player.write_log(f"[Reminder] ✅ {date_str} {time_str} — {safe_msg[:40]}")
 
+    try:
+        # Keep a local record so IRA can list, snooze and cancel it later.
+        from core.commitments import add as _remember_commitment
+        _remember_commitment(safe_msg, target_dt, task_name)
+    except Exception as e:
+        print(f"[Reminder] could not record commitment: {e}")
+
     friendly_time = target_dt.strftime("%B %d at %I:%M %p")
     return f"Reminder set for {friendly_time}."
+
+
+def cancel_scheduled(task_name: str) -> bool:
+    """Remove a reminder's scheduled job (Windows Task Scheduler)."""
+    if not task_name or not task_name.startswith("JARVISReminder_"):
+        return False
+    if _get_os() == "windows":
+        r = subprocess.run(["schtasks", "/Delete", "/TN", task_name, "/F"],
+                           capture_output=True, text=True, **_CNW)
+        return r.returncode == 0
+    return False
 
 
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────

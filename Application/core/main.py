@@ -1384,10 +1384,12 @@ from core.diagnostics import TOOL as _DIAGNOSTICS_TOOL
 from actions.screen_ink import TOOL as _SCREEN_INK_TOOL
 from core.second_brain import TOOL as _SECOND_BRAIN_TOOL
 from core.skills import TOOL as _SKILLS_TOOL
+from core.commitments import TOOL as _REMINDERS_TOOL
+from core.focus import TOOL as _FOCUS_TOOL, focus_tool as _focus_tool
 _HANDLER_TOOLS = {t["name"]: t for t in (_SCREEN_AGENT_TOOL, _APP_CONTROL_TOOL, _PROJECT_CHECK_TOOL,
                                          _DESIGN_3D_TOOL, _FOOD_NUTRITION_TOOL, _FOLDER_ORGANIZER_TOOL,
                                          _KNOWLEDGE_GALAXY_TOOL, _DIAGNOSTICS_TOOL, _SCREEN_INK_TOOL,
-                                         _SECOND_BRAIN_TOOL, _SKILLS_TOOL)}
+                                         _SECOND_BRAIN_TOOL, _SKILLS_TOOL, _REMINDERS_TOOL)}
 
 try:
     # HTTPS that also trusts certifi's roots, so a Windows certificate store that
@@ -1408,7 +1410,7 @@ except Exception as _fallback_error:
 for _extra_tool in (_NASA_WALLPAPER_TOOL, _LIVE_INFO_TOOL, _GLOBE_TOOL,
                     _LEARNED_RULES_TOOL, _MUSIC_PLUGIN, _SYSTEM_DIAGNOSTICS_TOOL,
                     _WORKSPACE_SNAPSHOT_TOOL, _IRIS_PROTOCOL_TOOL, _FEATURE_INGEST_TOOL,
-                    *_HANDLER_TOOLS.values()):
+                    _FOCUS_TOOL, *_HANDLER_TOOLS.values()):
     TOOL_DECLARATIONS.append({
         key: _extra_tool[key]
         for key in ("name", "description", "parameters")
@@ -3362,7 +3364,8 @@ class JarvisLive:
         except Exception:
             pass
         # Second brain (AGENTS.md + _context of the user's notes folder) and saved skills.
-        for _block_source in ("core.second_brain:context_block", "core.skills:prompt_block"):
+        for _block_source in ("core.second_brain:context_block", "core.skills:prompt_block",
+                              "core.commitments:prompt_block"):
             try:
                 _mod, _fn = _block_source.split(":")
                 _block = getattr(__import__(_mod, fromlist=[_fn]), _fn)()
@@ -4056,6 +4059,11 @@ class JarvisLive:
 
             elif name == "learned_rules":
                 result = _LEARNED_RULES_TOOL["handler"](parameters=args)
+
+            elif name == "focus":
+                r = await loop.run_in_executor(
+                    None, lambda: _focus_tool(parameters=args, player=self.ui, speak=self.speak))
+                result = r or "Done."
 
             elif name in _HANDLER_TOOLS:
                 handler = _HANDLER_TOOLS[name]["handler"]

@@ -17,5 +17,7 @@ behaviour. No source files, artwork, sounds or fonts were copied.
 | `core/second_brain.py` | The notes folder as working memory: AGENTS.md first, `_context`, read-only `_raw`, outputs in `_research` |
 | `core/skills.py` | Markdown SKILL.md how-tos, saved after long requests or installed from a link, with unsafe text refused |
 | `core/loop_guard.py` | A per-call outcome log and a stop for repeated tool calls |
+| `core/commitments.py` | Reminders IRA remembers: list, snooze ("10 minutes", "tomorrow"), done, and today's list at the first talk of the day |
+| `core/focus.py` | Focus mode: a timed block with a glance at the front window and a playful nudge |
 
 Thank you to Eric Tech and Ken Kai for publishing their work.
