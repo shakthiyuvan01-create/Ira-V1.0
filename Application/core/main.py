@@ -1382,9 +1382,12 @@ from actions.food_nutrition import TOOL as _FOOD_NUTRITION_TOOL
 from actions.folder_organizer import TOOL as _FOLDER_ORGANIZER_TOOL
 from core.diagnostics import TOOL as _DIAGNOSTICS_TOOL
 from actions.screen_ink import TOOL as _SCREEN_INK_TOOL
+from core.second_brain import TOOL as _SECOND_BRAIN_TOOL
+from core.skills import TOOL as _SKILLS_TOOL
 _HANDLER_TOOLS = {t["name"]: t for t in (_SCREEN_AGENT_TOOL, _APP_CONTROL_TOOL, _PROJECT_CHECK_TOOL,
                                          _DESIGN_3D_TOOL, _FOOD_NUTRITION_TOOL, _FOLDER_ORGANIZER_TOOL,
-                                         _KNOWLEDGE_GALAXY_TOOL, _DIAGNOSTICS_TOOL, _SCREEN_INK_TOOL)}
+                                         _KNOWLEDGE_GALAXY_TOOL, _DIAGNOSTICS_TOOL, _SCREEN_INK_TOOL,
+                                         _SECOND_BRAIN_TOOL, _SKILLS_TOOL)}
 
 try:
     # HTTPS that also trusts certifi's roots, so a Windows certificate store that
@@ -3358,12 +3361,33 @@ class JarvisLive:
                 parts.append("[LEGACY MEMORY — maintained for backward compatibility]\n" + legacy_mem)
         except Exception:
             pass
+        # Second brain (AGENTS.md + _context of the user's notes folder) and saved skills.
+        for _block_source in ("core.second_brain:context_block", "core.skills:prompt_block"):
+            try:
+                _mod, _fn = _block_source.split(":")
+                _block = getattr(__import__(_mod, fromlist=[_fn]), _fn)()
+                if _block:
+                    parts.append(_block)
+            except Exception as _block_error:
+                print(f"[Prompt] {_block_source} skipped: {_block_error}")
+
         recent = recent_chat_context()
         if recent:
             parts.append(recent)
         parts.append(sys_prompt)
 
+        # Long talks: without this, a Live session ends once its context fills
+        # (about 15 minutes of audio). The sliding window drops the oldest turns
+        # instead, and session resumption keeps the rest.
+        _compression = {}
+        try:
+            _compression["context_window_compression"] = types.ContextWindowCompressionConfig(
+                sliding_window=types.SlidingWindow())
+        except Exception:
+            pass
+
         return types.LiveConnectConfig(
+            **_compression,
             response_modalities=["AUDIO"],
             output_audio_transcription={},
             input_audio_transcription={},
@@ -3434,9 +3458,16 @@ class JarvisLive:
 
         loop   = asyncio.get_event_loop()
         result = "Done."
+        try:
+            from core import loop_guard as _loop_guard
+            _loop_stop = _loop_guard.check(name, args)
+        except Exception:
+            _loop_guard, _loop_stop = None, None
 
         try:
-            if name == "open_app":
+            if _loop_stop:
+                result = _loop_stop
+            elif name == "open_app":
                 r = await loop.run_in_executor(None, lambda: open_app(parameters=args, response=None, player=self.ui))
                 result = r or f"Opened {args.get('app_name')}."
 
@@ -4104,6 +4135,12 @@ class JarvisLive:
             result = f"Tool '{name}' failed: {e}"
             traceback.print_exc()
             self.speak_error(name, e)
+
+        if _loop_guard is not None and not _loop_stop:
+            try:
+                _loop_guard.record(name, args, str(result))
+            except Exception:
+                pass
 
         if not self.ui.muted:
             self.ui.set_state("LISTENING")

@@ -14,5 +14,8 @@ behaviour. No source files, artwork, sounds or fonts were copied.
 | `core/safety.py` | One allow / ask / never policy for commands, files, links and other apps; secret folders; read-only raw notes; hands-off apps; risky-button clicks; log redaction |
 | `core/diagnostics.py` | A single shareable diagnostics log with keys removed |
 | `core/screen_ink.py`, `core/ink_window.py`, `actions/screen_ink.py` | Pointing and drawing over the real screen on a 0–1000 grid, list cards, asking about a dragged area |
+| `core/second_brain.py` | The notes folder as working memory: AGENTS.md first, `_context`, read-only `_raw`, outputs in `_research` |
+| `core/skills.py` | Markdown SKILL.md how-tos, saved after long requests or installed from a link, with unsafe text refused |
+| `core/loop_guard.py` | A per-call outcome log and a stop for repeated tool calls |
 
 Thank you to Eric Tech and Ken Kai for publishing their work.

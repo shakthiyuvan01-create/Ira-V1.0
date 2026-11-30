@@ -476,3 +476,12 @@ def shared_index(notes_dir: str | Path | None = None, rescan: bool = False) -> N
         elif rescan:
             _shared.scan()
         return _shared
+
+
+def read_only_roots() -> list[Path]:
+    """Folders in the notes folder that file tools must never change (the second brain's _raw)."""
+    try:
+        from core.second_brain import read_only_roots as _roots
+        return _roots()
+    except Exception:
+        return []

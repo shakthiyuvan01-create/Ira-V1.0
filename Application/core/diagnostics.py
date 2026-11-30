@@ -147,6 +147,13 @@ def build_report(recent_log: Optional[Iterable[str]] = None) -> str:
     lines += _section("Audio", _audio())
     if recent_log:
         lines += _section("Recent activity", list(recent_log)[-LOG_TAIL_LINES:])
+    try:
+        from core import loop_guard
+        calls = loop_guard.recent()
+        if calls:
+            lines += _section("Recent tool calls", calls)
+    except Exception:
+        pass
     for log in _log_files():
         lines += _section(f"Log: {log.name}", _tail(log))
     return redact("\n".join(lines)) + "\n"
