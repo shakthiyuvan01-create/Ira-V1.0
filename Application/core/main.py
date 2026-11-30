@@ -3345,6 +3345,22 @@ class JarvisLive:
 
     # ── Barge-in: hold IRA's voice while the user talks ────────────────────────
 
+    def _note_barge_false_alarm(self) -> None:
+        """IRA's own voice through the speakers kept pausing her ("hi ... hello ...").
+
+        After three short false alarms within 20 s, stop pausing for her echo
+        for 30 s, so her reply plays smoothly. STOP still works, and the
+        detector has meanwhile learned to expect more echo.
+        """
+        now = time.monotonic()
+        alarms = [t for t in getattr(self, "_barge_false_alarms", []) if now - t < 20.0]
+        alarms.append(now)
+        self._barge_false_alarms = alarms
+        if len(alarms) >= 3:
+            self._barge_false_alarms = []
+            self._barge_echo_hold_until = now + 30.0
+            print("[Barge-in] mic keeps hearing IRA's own voice; not pausing for 30 s")
+
     def _on_user_voice(self, event, vad=None) -> None:
         """React to the microphone's voice detector (runs on the audio thread)."""
         from core import tts as _tts
@@ -3354,6 +3370,8 @@ class JarvisLive:
             with self._speaking_lock:
                 ira_talking = self._is_speaking
             if ira_talking or _tts.is_playing():
+                if time.monotonic() < getattr(self, "_barge_echo_hold_until", 0.0):
+                    return   # the mic keeps hearing IRA herself; don't chop her up
                 self._barge_paused = True
                 _tts.pause_playback()
                 self.ui.set_output_level(0.0)
@@ -3370,8 +3388,9 @@ class JarvisLive:
             return
         if event.ended and self._barge_paused:
             self._barge_paused = False
-            if vad is not None and event.duration < 0.7:
+            if vad is not None and vad.speech_seconds(event) < 0.7:
                 vad.false_alarm()   # likely IRA's own echo; be less sensitive to it
+                self._note_barge_false_alarm()
             _tts.resume_playback()
             with self._speaking_lock:
                 still_talking = self._is_speaking

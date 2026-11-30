@@ -69,6 +69,11 @@ class VoiceActivityDetector:
         """A barge-in that ended almost at once was probably IRA's own echo: trust echo more."""
         self.coupling = min(3.0, self.coupling * 1.6)
 
+    def speech_seconds(self, event: "VadEvent") -> float:
+        """How long the user actually spoke. An ended event's duration also counts
+        the hangover silence, so it was never short enough to look like echo."""
+        return max(0.0, event.duration - (self.hangover_s if event.ended else 0.0))
+
     def _voice_band_ratio(self, samples: np.ndarray) -> float:
         if self._window is None or self._window.size != samples.size:
             self._window = np.hanning(samples.size).astype(np.float32)

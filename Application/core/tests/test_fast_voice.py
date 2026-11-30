@@ -41,9 +41,14 @@ class SpeechFeedTests(unittest.TestCase):
 
     def test_long_opening_sentence_is_cut_after_a_few_words(self):
         feed = tts.SpeechFeed(first_words=6)
-        stream_in(feed, "The quick brown fox jumps over the lazy dog and keeps running ")
+        stream_in(feed, "The quick brown fox jumps over the lazy dog and keeps running far away ")
         first = drain(feed)
-        self.assertEqual(first, ["The quick brown fox jumps over"])
+        self.assertEqual(first, ["The quick brown fox jumps over the lazy"])
+
+    def test_short_opening_sentence_is_not_cut(self):
+        feed = tts.SpeechFeed(first_words=6)
+        stream_in(feed, "I opened 3D Studio and added a cube for you. Next ")
+        self.assertEqual(drain(feed), ["I opened 3D Studio and added a cube for you."])
 
     def test_comma_opening(self):
         feed = tts.SpeechFeed()
@@ -81,6 +86,23 @@ class SpeechFeedTests(unittest.TestCase):
         reader.join(1)
         self.assertFalse(reader.is_alive())
         self.assertEqual(got, [])
+
+
+class SmoothPlaybackTests(unittest.TestCase):
+    def test_waiting_parts_play_as_one_sound(self):
+        import queue
+        q = queue.Queue()
+        for _ in range(3):
+            q.put(np.ones(100, dtype=np.float32))
+        q.put(None)
+        played = []
+        tts._play_queue(q, played.append, lambda: False)
+        self.assertEqual([len(p) for p in played], [300])
+
+    def test_parts_with_rates(self):
+        joined = tts._join_audio([(np.ones(10), 24000), (np.ones(5), 24000)])
+        self.assertEqual(len(joined), 1)
+        self.assertEqual(len(joined[0][0]), 15)
 
 
 class SpeedTests(unittest.TestCase):

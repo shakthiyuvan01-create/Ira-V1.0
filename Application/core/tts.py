@@ -385,13 +385,43 @@ def _play_audio_bytes(audio_bytes: bytes, stop_event: Optional[threading.Event] 
 
 def _play_queue(audio_q: "_queue.Queue", play_item: Callable, cancelled: Callable[[], bool]) -> None:
     """Play queued audio until the None sentinel. After a stop, keep draining so
-    the synthesis thread (blocked on a full queue) can see the stop and exit."""
-    while True:
+    the synthesis thread (blocked on a full queue) can see the stop and exit.
+
+    Parts already waiting are joined into one sound: every separate play()
+    drains and restarts the audio stream, which left a small gap between
+    sentences that made speech sound broken.
+    """
+    finished = False
+    while not finished:
         item = audio_q.get()
         if item is None:
             return
-        if not cancelled():
-            play_item(item)
+        batch = [item]
+        while True:
+            try:
+                more = audio_q.get_nowait()
+            except _queue.Empty:
+                break
+            if more is None:
+                finished = True
+                break
+            batch.append(more)
+        for sound in _join_audio(batch):
+            if cancelled():
+                break
+            play_item(sound)
+
+
+def _join_audio(batch: list):
+    """Join audio parts into as few sounds as possible: arrays, or (array, rate) pairs."""
+    if len(batch) == 1:
+        return batch
+    if isinstance(batch[0], tuple):
+        rate = batch[0][1]
+        if all(item[1] == rate for item in batch):
+            return [(np.concatenate([np.asarray(item[0]).reshape(-1) for item in batch]), rate)]
+        return batch       # mixed rates: play them one by one
+    return [np.concatenate([np.asarray(item).reshape(-1) for item in batch])]
 
 
 # ---------------------------------------------------------------------------
@@ -574,7 +604,7 @@ class SpeechFeed:
         words_before = (lambda i: len(text[:i].split()))
         if self._emitted == 0:
             # Opening phrase: as short as can sound natural.
-            limit = self.first_words + 3
+            limit = self.first_words + 6
             if end is not None and words_before(end.end()) <= limit:
                 return end.end()
             comma = _COMMA.search(text)
@@ -583,8 +613,10 @@ class SpeechFeed:
             ):
                 return comma.end()
             words = list(re.finditer(r"\S+\s", text))
+            # Cutting mid-sentence breaks the intonation, so only do it when
+            # the sentence is long; short sentences are spoken whole.
             if len(words) >= limit:
-                return words[self.first_words - 1].end()
+                return words[self.first_words + 1].end()
             return None
         if end is not None:
             return end.end()
