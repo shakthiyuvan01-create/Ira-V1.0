@@ -1551,6 +1551,12 @@ class JarvisLive:
         # ── Hand gesture control ──────────────────────────────────────────
         self._gesture_service: HandGestureService | None = None
         self.ui.on_hand_gesture = self._on_toggle_gesture
+        # 3D Studio's gesture mode needs the webcam: free it from media gestures first.
+        try:
+            from core.studio_window import StudioWindow as _StudioWindow
+            _StudioWindow.before_gesture_start = self._stop_media_gestures
+        except Exception as e:
+            print(f"[Studio] gesture hook unavailable: {e}")
 
         # Load and warm the local neural voice in the background at startup.
         # This keeps model loading out of the time between a reply appearing
@@ -1851,12 +1857,12 @@ class JarvisLive:
 
     def _get_configured_tts_player(self, config: dict):
         """Create the configured engine once and reuse its loaded model."""
-        from core.tts import create_tts_player
+        from core.tts import create_tts_player, speech_speed
 
         signature = (
             str(config.get("tts_engine", "edgetts")).lower(),
             str(config.get("tts_voice", "")),
-            float(config.get("tts_speed", 1.0)),
+            speech_speed(config),
             str(config.get("fish_audio_model_id", "")),
         )
         with self._tts_engine_lock:
@@ -1886,6 +1892,7 @@ class JarvisLive:
 
     def _gemini_tts_audio(self, text: str, config: dict | None):
         """One Gemini TTS request -> (int16 samples, sample rate)."""
+        from core import tts as _tts_pace
         import base64
         import io
         import requests
@@ -1905,10 +1912,14 @@ class JarvisLive:
                         "text": text,
                         "annotations": [{
                             "type": "speech_metadata",
-                            "style": (config or {}).get(
-                                "gemini_tts_style",
-                                "Natural, warm, emotionally expressive conversation. Let the emotion fit the meaning; be friendly and engaging by default, gently enthusiastic for good news, and sincere and empathetic for sensitive topics. Use natural pauses, varied pitch and emphasis, and avoid theatrical overacting.",
-                            ),
+                            "style": " ".join(part for part in (
+                                # Pace first, so it wins over "natural pauses" in a custom style.
+                                _tts_pace.gemini_pace(_tts_pace.speech_speed(config)),
+                                (config or {}).get(
+                                    "gemini_tts_style",
+                                    "Natural, warm, emotionally expressive conversation. Let the emotion fit the meaning; be friendly and engaging by default, gently enthusiastic for good news, and sincere and empathetic for sensitive topics. Use natural pauses, varied pitch and emphasis, and avoid theatrical overacting.",
+                                ),
+                            ) if part),
                         }],
                     }],
                 }],
@@ -2182,6 +2193,12 @@ class JarvisLive:
                 return
             self.set_speaking(True)
             voice = win32com.client.Dispatch("SAPI.SpVoice")
+            try:
+                import json as _json
+                voice.Rate = _tts.sapi_rate(_tts.speech_speed(
+                    _json.loads(API_CONFIG_PATH.read_text(encoding="utf-8"))))
+            except Exception:
+                voice.Rate = _tts.sapi_rate(_tts.speech_speed())
             voice.Speak(text, 1)  # async so STOP can purge it promptly
             paused = False
             while not _cancelled():
@@ -2485,6 +2502,9 @@ class JarvisLive:
             studio_command = None
             if studio_intents.is_open_command(command):
                 studio_command = {"action": "open"}
+            elif studio_intents.gesture_command(command):
+                # "gesture mode on" opens the studio if needed and starts hand control.
+                studio_command = studio_intents.gesture_command(command)
             else:
                 from core.studio_window import StudioWindow
                 if StudioWindow.is_open():
@@ -3234,6 +3254,13 @@ class JarvisLive:
     def _get_audio_device(self, config_key: str = "audio_output_device", default=None):
         """Always use the operating system default microphone/speaker."""
         return default
+
+    def _stop_media_gestures(self):
+        """Release the webcam held by media hand gestures (used by 3D Studio)."""
+        if self._gesture_service and self._gesture_service.is_running:
+            self._gesture_service.stop()
+            self._gesture_service = None
+            self.ui.write_log("SYS: Media hand gestures paused for 3D Studio gesture mode")
 
     def _on_toggle_gesture(self):
         """Toggle hand gesture recognition on/off."""

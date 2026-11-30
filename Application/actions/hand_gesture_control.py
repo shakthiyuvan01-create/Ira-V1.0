@@ -130,7 +130,8 @@ class HandTracker:
     Tasks-only builds — the dual-API pattern from Brahma-AI-Lite.
     """
 
-    def __init__(self, max_hands: int = 2, min_detection_confidence: float = 0.7):
+    def __init__(self, max_hands: int = 2, min_detection_confidence: float = 0.7,
+                 model_complexity: int = 1):
         self._legacy = None
         self._task_landmarker = None
         self._Image = None
@@ -139,6 +140,7 @@ class HandTracker:
             self._legacy = mp.solutions.hands.Hands(
                 static_image_mode=False,
                 max_num_hands=max_hands,
+                model_complexity=model_complexity,
                 min_detection_confidence=min_detection_confidence,
                 min_tracking_confidence=0.6,
             )
