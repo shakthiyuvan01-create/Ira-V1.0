@@ -24,8 +24,69 @@ import threading
 from pathlib import Path
 from typing import Callable
 
-# Pretrained openwakeword model that listens for "Hey Jarvis".
+# Pretrained openwakeword model that listens for "Hey Jarvis" (the default).
 WAKE_MODEL = "hey_jarvis"
+# Wake phrases openwakeword ships ready-made models for.
+PRETRAINED = {"hey_jarvis": "Hey Jarvis", "alexa": "Alexa", "hey_mycroft": "Hey Mycroft",
+              "hey_rhasspy": "Hey Rhasspy"}
+_SETTINGS = Path(__file__).resolve().parents[1] / "Data" / "wake_word.json"
+
+
+# ── which wake phrase ─────────────────────────────────────────────────────
+# The user can pick another pretrained phrase, or their own model: train
+# "Hey Friday" (or any phrase) with openwakeword's free training notebook and
+# point IRA at the .onnx file. Idea credit: a wake word with the user's own
+# name follows Jarvis by Eric Tech (github.com/EricTechPro/jarvis), based on
+# Roamies by Ken Kai. Independent implementation; no code was copied.
+def _settings() -> dict:
+    try:
+        import json
+        return json.loads(_SETTINGS.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def selected_model() -> str:
+    """A pretrained model name, or the path of a custom .onnx/.tflite model."""
+    import os
+    choice = (os.getenv("IRA_WAKE_MODEL") or _settings().get("model") or WAKE_MODEL).strip()
+    if choice in PRETRAINED:
+        return choice
+    path = Path(choice).expanduser()
+    if path.suffix.lower() in (".onnx", ".tflite") and path.is_file():
+        return str(path)
+    return WAKE_MODEL
+
+
+def wake_name() -> str:
+    model = selected_model()
+    if model in PRETRAINED:
+        return PRETRAINED[model]
+    return _settings().get("name") or Path(model).stem.replace("_", " ").title()
+
+
+def _model_key(model: str) -> str:
+    """The score-dict key fragment openwakeword uses for this model."""
+    return (Path(model).stem if model not in PRETRAINED else model).lower().split("_v")[0]
+
+
+def choose(phrase_or_path: str, name: str = "") -> tuple[bool, str]:
+    """Save the wake phrase. Takes effect when wake word is next started."""
+    import json
+    raw = str(phrase_or_path or "").strip()
+    key = raw.lower().replace(" ", "_")
+    if key in PRETRAINED:
+        data = {"model": key}
+    else:
+        path = Path(raw.strip('"')).expanduser()
+        if path.suffix.lower() not in (".onnx", ".tflite") or not path.is_file():
+            options = ", ".join(PRETRAINED.values())
+            return False, (f"Ready-made wake phrases are {options}. For another phrase like 'Hey Friday', "
+                           "train a model with openwakeword's free notebook and give me the .onnx file's path.")
+        data = {"model": str(path), "name": name.strip() or path.stem.replace("_", " ").title()}
+    _SETTINGS.parent.mkdir(parents=True, exist_ok=True)
+    _SETTINGS.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    return True, f"Wake phrase set to '{wake_name()}'. Turn wake word off and on (or restart IRA) to use it."
 # Score in [0,1]; above this counts as a detection. Tunable per environment.
 DEFAULT_THRESHOLD = 0.5
 # Mic frames arrive at 16 kHz int16; this is just the detector's input rate.
@@ -56,8 +117,12 @@ def is_ready() -> bool:
         models_dir = Path(openwakeword.__file__).resolve().parent / "resources" / "models"
         if not models_dir.is_dir():
             return False
-        has_wake = (any(models_dir.glob(f"{WAKE_MODEL}*.onnx"))
-                    or any(models_dir.glob(f"{WAKE_MODEL}*.tflite")))
+        model = selected_model()
+        if model not in PRETRAINED:
+            has_wake = Path(model).is_file()
+        else:
+            has_wake = (any(models_dir.glob(f"{model}*.onnx"))
+                        or any(models_dir.glob(f"{model}*.tflite")))
         has_mel = (any(models_dir.glob("melspectrogram*.onnx"))
                    or any(models_dir.glob("melspectrogram*.tflite")))
         has_emb = (any(models_dir.glob("embedding_model*.onnx"))
@@ -88,7 +153,8 @@ def install_and_download(logger: Callable[[str], None] = print) -> tuple[bool, s
         try:
             import openwakeword.utils as _u
             try:
-                _u.download_models([WAKE_MODEL])
+                model = selected_model()
+                _u.download_models([model] if model in PRETRAINED else [])
             except TypeError:
                 _u.download_models()   # older signature downloads the default set
         except Exception as e:
@@ -128,7 +194,10 @@ class WakeWordDetector:
             return True
         try:
             from openwakeword.model import Model
-            self._model = Model(wakeword_models=[WAKE_MODEL], inference_framework="onnx")
+            model = selected_model()
+            framework = "tflite" if model.lower().endswith(".tflite") else "onnx"
+            self._model = Model(wakeword_models=[model], inference_framework=framework)
+            self._key = _model_key(model)
         except Exception as e:
             self._logger(f"Wake word: could not load model — {e}")
             self._model = None
@@ -137,7 +206,7 @@ class WakeWordDetector:
         self._ready = True
         self._thread = threading.Thread(target=self._loop, daemon=True, name="WakeWordThread")
         self._thread.start()
-        self._logger("Wake word: listening for 'Hey Jarvis'.")
+        self._logger(f"Wake word: listening for '{wake_name()}'.")
         return True
 
     def stop(self) -> None:
@@ -178,9 +247,10 @@ class WakeWordDetector:
                 scores = self._model.predict(np.asarray(frame, dtype=np.int16))
                 score = 0.0
                 if isinstance(scores, dict):
-                    # match the jarvis model regardless of exact key suffix
+                    # match the chosen model regardless of exact key suffix
+                    key = getattr(self, "_key", "jarvis")
                     for k, v in scores.items():
-                        if "jarvis" in k.lower():
+                        if key in k.lower():
                             score = max(score, float(v))
                     if score == 0.0 and scores:
                         score = max(float(v) for v in scores.values())
@@ -200,3 +270,32 @@ class WakeWordDetector:
                 self._queue.get_nowait()
         except Exception:
             pass
+
+
+def wake_word_tool(parameters: dict | None = None, player=None, **_) -> str:
+    params = parameters or {}
+    if str(params.get("action") or "status").lower() == "set":
+        ok, msg = choose(str(params.get("phrase") or params.get("model") or ""), str(params.get("name") or ""))
+        return msg
+    return (f"The wake phrase is '{wake_name()}'. Ready-made options: {', '.join(PRETRAINED.values())}, "
+            "or a custom model file.")
+
+
+TOOL = {
+    "name": "wake_word",
+    "description": (
+        "The wake phrase IRA listens for. action=status says which; action=set (phrase) picks "
+        "'Hey Jarvis', 'Alexa', 'Hey Mycroft' or 'Hey Rhasspy', or a path to a custom openwakeword "
+        ".onnx model (e.g. one trained for 'Hey Friday', with name='Hey Friday')."
+    ),
+    "parameters": {
+        "type": "OBJECT",
+        "properties": {
+            "action": {"type": "STRING", "description": "status | set"},
+            "phrase": {"type": "STRING", "description": "set: a ready-made phrase or a model file path"},
+            "name": {"type": "STRING", "description": "set: what to call a custom phrase"},
+        },
+        "required": ["action"],
+    },
+    "handler": wake_word_tool,
+}
