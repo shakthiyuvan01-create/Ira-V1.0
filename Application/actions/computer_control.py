@@ -364,6 +364,43 @@ _MOUSE_ACTIONS = frozenset({
 })
 
 
+# Actions that put input into whatever window is in front.
+_INPUT_ACTIONS = {"type", "smart_type", "click", "left_click", "double_click", "right_click", "drag", "hotkey",
+                  "press", "paste", "clear_field", "screen_click", "user_data"}
+
+
+def _hands_off_refusal(action: str, params: dict) -> str:
+    """Refuse to type or click in password managers and security screens, and
+    put clicks on delete / pay / uninstall buttons behind the HUD confirmation."""
+    if action not in _INPUT_ACTIONS:
+        return ""
+    try:
+        from core import safety
+        from core.window_context import foreground_window
+    except ImportError:
+        return ""
+    info = foreground_window() or {}
+    verdict = safety.check_app(info.get("process", ""), info.get("title", ""))
+    if verdict.blocked:
+        return f"I didn't {action.replace('_', ' ')} there. {verdict.reason}"
+    if action == "screen_click" and not params.get("_confirmed"):
+        label = str(params.get("description") or "")
+        if safety.is_risky_click(label):
+            try:
+                from core import confirm
+                if confirm.pending_title():
+                    return "A confirmation is already waiting on screen; answer that one first."
+                return confirm.request(
+                    key="risky_click",
+                    title=f"Click '{label[:60]}'?",
+                    detail="This button may delete, pay, uninstall or sign out, and that can't be taken back.",
+                    run=lambda p=dict(params): computer_control({**p, "_confirmed": True}),
+                )
+            except ImportError:
+                return ""
+    return ""
+
+
 def computer_control(
     parameters: dict,
     response=None,
@@ -422,6 +459,10 @@ def computer_control(
         player.write_log(f"[Computer] {action}")
 
     print(f"[ComputerControl] ▶ {action}  {params}")
+
+    refusal = _hands_off_refusal(action, params)
+    if refusal:
+        return refusal
 
     if action in _MOUSE_ACTIONS:
         try:

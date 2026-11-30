@@ -34,6 +34,15 @@ def run_command(parameters=None, response=None, player=None, session_memory=None
     if not cmd:
         return "What command should I run, Yuvan?"
 
+    try:
+        from core.safety import classify_command
+        verdict = classify_command(cmd)
+        if verdict.blocked:
+            # Never-list: no confirmation, spoken or on screen, unlocks these.
+            return f"I won't run that, Yuvan. {verdict.reason}"
+    except ImportError:
+        pass
+
     if _is_dangerous(cmd) and not confirm:
         return (
             f"That command looks destructive, Yuvan:\n  {cmd}\n"

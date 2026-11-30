@@ -632,6 +632,45 @@ def get_file_info(path: str, name: str = "") -> str:
     except Exception as e:
         return f"Could not get file info: {e}"
 
+_READS = {"read", "get_info", "info"}
+_WRITES = {"create_file", "create_folder", "delete", "move", "copy", "rename", "write"}
+
+
+def _safety_refusal(action: str, path: str, name: str, params: dict) -> str:
+    """core/safety.py's verdict for this file action, or '' when it may go ahead."""
+    try:
+        from core import safety
+    except ImportError:
+        return ""
+    try:
+        base = _resolve_path(path or "desktop")
+        target = base / name if name else base
+    except Exception:
+        return ""
+    targets = [target]
+    if action in ("move", "copy") and params.get("destination"):
+        try:
+            targets.append(_resolve_path(str(params["destination"])))
+        except Exception:
+            pass
+    read_only = []
+    try:
+        from core.knowledge_notes import read_only_roots  # second brain's raw notes, when set
+        read_only = list(read_only_roots())
+    except Exception:
+        pass
+    for i, t in enumerate(targets):
+        if action in _READS or (action == "copy" and i == 0):
+            verdict = safety.check_read(t)
+        elif action in _WRITES:
+            verdict = safety.check_write(t, read_only)
+        else:
+            verdict = safety.check_read(t) if safety.is_secret_path(t) else None
+        if verdict is not None and verdict.blocked:
+            return f"I left {t.name or t} alone. {verdict.reason}"
+    return ""
+
+
 def file_controller(
     parameters: dict = None,
     response=None,
@@ -645,6 +684,10 @@ def file_controller(
 
     if player:
         player.write_log(f"[file] {action} {name or path}")
+
+    refusal = _safety_refusal(action, path, name, params)
+    if refusal:
+        return refusal
 
     try:
         if action == "list":

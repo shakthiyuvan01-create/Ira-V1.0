@@ -578,8 +578,9 @@ TOOL_DECLARATIONS = [
             "On Windows choose shell='cmd' for Command Prompt syntax or shell='powershell' "
             "for PowerShell syntax (default). Use working_directory to run in a project folder. "
             "Use for terminal commands, scripts, project commands, or system queries. "
-            "IMPORTANT: if the command is destructive (delete, format, shutdown, registry, "
-            "user accounts), ALWAYS ask Yuvan to confirm first, then call again with confirm=true."
+            "Read-only commands run at once; anything that changes the computer is shown on the HUD "
+            "for Yuvan to confirm, and a few dangerous ones (formatting drives, turning off Defender, "
+            "download-and-run) are always refused. Just call it; do not ask for confirmation yourself."
         ),
         "parameters": {
             "type": "OBJECT",
@@ -1379,9 +1380,10 @@ from actions.design_3d import TOOL as _DESIGN_3D_TOOL
 from actions.knowledge_galaxy import TOOL as _KNOWLEDGE_GALAXY_TOOL
 from actions.food_nutrition import TOOL as _FOOD_NUTRITION_TOOL
 from actions.folder_organizer import TOOL as _FOLDER_ORGANIZER_TOOL
+from core.diagnostics import TOOL as _DIAGNOSTICS_TOOL
 _HANDLER_TOOLS = {t["name"]: t for t in (_SCREEN_AGENT_TOOL, _APP_CONTROL_TOOL, _PROJECT_CHECK_TOOL,
                                          _DESIGN_3D_TOOL, _FOOD_NUTRITION_TOOL, _FOLDER_ORGANIZER_TOOL,
-                                         _KNOWLEDGE_GALAXY_TOOL)}
+                                         _KNOWLEDGE_GALAXY_TOOL, _DIAGNOSTICS_TOOL)}
 
 try:
     # HTTPS that also trusts certifi's roots, so a Windows certificate store that
@@ -3607,17 +3609,28 @@ class JarvisLive:
 
             elif name == "run_command":
                 command_detail = str(args.get("command") or args.get("cmd") or "")
-                shell_detail = str(args.get("shell") or "powershell")
-                cwd_detail = str(args.get("working_directory") or "")
-                detail = f"Shell: {shell_detail}\n"
-                if cwd_detail:
-                    detail += f"Working directory: {cwd_detail}\n"
-                detail += f"\nCommand:\n{command_detail}"
-                result = self._request_user_confirmation(
-                    "Run this command?", "Run command",
-                    detail[:4000],
-                    run=lambda a=dict(args): run_command(parameters={**a, "confirm": True}, response=None, player=self.ui),
-                )
+                from core import safety as _safety
+                _verdict = _safety.classify_command(command_detail)
+                if _verdict.blocked:
+                    result = f"I did not run it. {_verdict.reason}"
+                elif _verdict.safe:
+                    # Read-only commands (dir, git status, ipconfig ...) run at once:
+                    # an assistant that asks before every look is one nobody uses.
+                    r = await loop.run_in_executor(
+                        None, lambda a=dict(args): run_command(parameters={**a, "confirm": True}, response=None, player=self.ui))
+                    result = r or "Done."
+                else:
+                    shell_detail = str(args.get("shell") or "powershell")
+                    cwd_detail = str(args.get("working_directory") or "")
+                    detail = f"Shell: {shell_detail}\n"
+                    if cwd_detail:
+                        detail += f"Working directory: {cwd_detail}\n"
+                    detail += f"\nWhy I'm asking: {_verdict.reason}\n\nCommand:\n{command_detail}"
+                    result = self._request_user_confirmation(
+                        "Run this command?", "Run command",
+                        detail[:4000],
+                        run=lambda a=dict(args): run_command(parameters={**a, "confirm": True}, response=None, player=self.ui),
+                    )
 
             elif name == "clipboard":
                 r = await loop.run_in_executor(None, lambda: clipboard(parameters=args, response=None, player=self.ui))
