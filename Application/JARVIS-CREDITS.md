@@ -13,5 +13,6 @@ behaviour. No source files, artwork, sounds or fonts were copied.
 | --- | --- |
 | `core/safety.py` | One allow / ask / never policy for commands, files, links and other apps; secret folders; read-only raw notes; hands-off apps; risky-button clicks; log redaction |
 | `core/diagnostics.py` | A single shareable diagnostics log with keys removed |
+| `core/screen_ink.py`, `core/ink_window.py`, `actions/screen_ink.py` | Pointing and drawing over the real screen on a 0–1000 grid, list cards, asking about a dragged area |
 
 Thank you to Eric Tech and Ken Kai for publishing their work.

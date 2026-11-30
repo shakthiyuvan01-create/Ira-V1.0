@@ -1381,9 +1381,10 @@ from actions.knowledge_galaxy import TOOL as _KNOWLEDGE_GALAXY_TOOL
 from actions.food_nutrition import TOOL as _FOOD_NUTRITION_TOOL
 from actions.folder_organizer import TOOL as _FOLDER_ORGANIZER_TOOL
 from core.diagnostics import TOOL as _DIAGNOSTICS_TOOL
+from actions.screen_ink import TOOL as _SCREEN_INK_TOOL
 _HANDLER_TOOLS = {t["name"]: t for t in (_SCREEN_AGENT_TOOL, _APP_CONTROL_TOOL, _PROJECT_CHECK_TOOL,
                                          _DESIGN_3D_TOOL, _FOOD_NUTRITION_TOOL, _FOLDER_ORGANIZER_TOOL,
-                                         _KNOWLEDGE_GALAXY_TOOL, _DIAGNOSTICS_TOOL)}
+                                         _KNOWLEDGE_GALAXY_TOOL, _DIAGNOSTICS_TOOL, _SCREEN_INK_TOOL)}
 
 try:
     # HTTPS that also trusts certifi's roots, so a Windows certificate store that
