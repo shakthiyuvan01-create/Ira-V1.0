@@ -1385,11 +1385,14 @@ from actions.screen_ink import TOOL as _SCREEN_INK_TOOL
 from core.second_brain import TOOL as _SECOND_BRAIN_TOOL
 from core.skills import TOOL as _SKILLS_TOOL
 from core.commitments import TOOL as _REMINDERS_TOOL
+from core.mcp_hub import TOOL as _MCP_TOOL
+from core.memory_sync import TOOL as _MEMORY_SYNC_TOOL
 from core.focus import TOOL as _FOCUS_TOOL, focus_tool as _focus_tool
 _HANDLER_TOOLS = {t["name"]: t for t in (_SCREEN_AGENT_TOOL, _APP_CONTROL_TOOL, _PROJECT_CHECK_TOOL,
                                          _DESIGN_3D_TOOL, _FOOD_NUTRITION_TOOL, _FOLDER_ORGANIZER_TOOL,
                                          _KNOWLEDGE_GALAXY_TOOL, _DIAGNOSTICS_TOOL, _SCREEN_INK_TOOL,
-                                         _SECOND_BRAIN_TOOL, _SKILLS_TOOL, _REMINDERS_TOOL)}
+                                         _SECOND_BRAIN_TOOL, _SKILLS_TOOL, _REMINDERS_TOOL,
+                                         _MCP_TOOL, _MEMORY_SYNC_TOOL)}
 
 try:
     # HTTPS that also trusts certifi's roots, so a Windows certificate store that
@@ -1468,6 +1471,12 @@ class JarvisLive:
         except Exception:
             pass
         self.ui             = ui
+        try:
+            # Memory sync between computers: idle until the user turns it on.
+            from core import memory_sync as _memory_sync
+            _memory_sync.start_background()
+        except Exception as _sync_error:
+            print(f"[Sync] not started: {_sync_error}")
         self.session        = None
         self.audio_in_queue = None
         self.out_queue      = None
@@ -3365,7 +3374,7 @@ class JarvisLive:
             pass
         # Second brain (AGENTS.md + _context of the user's notes folder) and saved skills.
         for _block_source in ("core.second_brain:context_block", "core.skills:prompt_block",
-                              "core.commitments:prompt_block"):
+                              "core.commitments:prompt_block", "core.mcp_hub:prompt_block"):
             try:
                 _mod, _fn = _block_source.split(":")
                 _block = getattr(__import__(_mod, fromlist=[_fn]), _fn)()

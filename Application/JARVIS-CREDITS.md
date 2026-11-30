@@ -19,5 +19,7 @@ behaviour. No source files, artwork, sounds or fonts were copied.
 | `core/loop_guard.py` | A per-call outcome log and a stop for repeated tool calls |
 | `core/commitments.py` | Reminders IRA remembers: list, snooze ("10 minutes", "tomorrow"), done, and today's list at the first talk of the day |
 | `core/focus.py` | Focus mode: a timed block with a glance at the front window and a playful nudge |
+| `core/mcp_hub.py` | Claude-compatible `mcp.json` connections; tools that act ask first |
+| `core/memory_sync.py` | Memory and skills synced between computers through a folder the user already syncs, one file per computer |
 
 Thank you to Eric Tech and Ken Kai for publishing their work.
