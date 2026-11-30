@@ -48,3 +48,4 @@ tinytuya
 openwakeword
 kokoro>=0.9
 soundfile
+langdetect

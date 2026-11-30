@@ -1490,6 +1490,7 @@ class JarvisLive:
         except Exception:
             pass
         self._barge_paused     = False
+        self._stt_language_hint = True   # ask Gemini for English (dropped if unsupported)
         try:
             from core import tts as _tts_levels
             _tts_levels.set_level_hook(self.ui.set_output_level)  # orb follows IRA's voice
@@ -1578,6 +1579,45 @@ class JarvisLive:
         url    = self._dashboard.get_url()
         manual = self._dashboard.get_manual_url()
         return url, key, f"{url}/auto-login?key={key}", manual
+
+    def _transcription_config(self):
+        """Transcriber settings: hint English when English-only listening is on.
+
+        Older google-genai builds reject language_codes on the Gemini
+        Developer API; then the hint is dropped and the transcript filter
+        (_passes_language_gate) does the work on its own.
+        """
+        try:
+            from core.language_gate import english_only_enabled
+            english_only = english_only_enabled()
+        except Exception:
+            english_only = True
+        if english_only and self._stt_language_hint:
+            try:
+                return types.AudioTranscriptionConfig(language_codes=["en-US"])
+            except Exception as e:
+                print(f"[Gemini microphone] English hint not available in this SDK: {e}")
+                self._stt_language_hint = False
+        return types.AudioTranscriptionConfig()
+
+    def _passes_language_gate(self, text: str) -> bool:
+        """English-only listening: drop voice transcripts in other languages.
+
+        Only voice goes through this; typed chat is never filtered. Dropped
+        speech is not sent to the model, not spoken back, and is logged so
+        the user can see what was ignored.
+        """
+        try:
+            from core.language_gate import should_accept
+            verdict = should_accept(text)
+        except Exception as e:
+            print(f"[LanguageGate] check failed, letting speech through: {e}")
+            return True
+        if verdict.english:
+            return True
+        print(f"[LanguageGate] Ignored non-English speech ({verdict.reason}): {text!r}")
+        self.ui.write_log(f"SYS: Ignored non-English speech ({verdict.reason}): {text}")
+        return False
 
     def _on_text_command(self, text: str):
         """Text input from the UI chat box — dispatches to asyncio loop in runner thread."""
@@ -4478,9 +4518,7 @@ class JarvisLive:
                 client = genai.Client(api_key=_get_api_key())
                 config = types.LiveConnectConfig(
                     response_modalities=["TEXT"],
-                    # Omit language_codes: this app uses Gemini Developer API,
-                    # where the installed SDK only accepts the empty config.
-                    input_audio_transcription=types.AudioTranscriptionConfig(),
+                    input_audio_transcription=self._transcription_config(),
                 )
                 async with client.aio.live.connect(
                     model="gemini-3.5-transcribe-live",
@@ -4518,12 +4556,20 @@ class JarvisLive:
                         transcription = getattr(server, "input_transcription", None)
                         text = (getattr(transcription, "text", "") or "").strip()
                         if text and not self.ui.muted:
+                            if not self._passes_language_gate(text):
+                                continue
                             self._on_text_command(text)
             except asyncio.CancelledError:
                 raise
             except Exception as e:
                 if self._closing:
                     return
+                if self._stt_language_hint and "language" in str(e).lower():
+                    # This SDK / API version rejects the English hint; the
+                    # transcript filter still keeps IRA English-only.
+                    self._stt_language_hint = False
+                    print(f"[Gemini microphone] English hint not supported, retrying without it: {e}")
+                    continue
                 print(f"[Gemini microphone] {e}")
                 self.ui.write_log(f"SYS: Gemini microphone reconnecting: {e}")
                 await asyncio.sleep(5)
