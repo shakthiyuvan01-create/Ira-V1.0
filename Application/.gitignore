@@ -81,6 +81,7 @@ node_modules/
 core/persona/user_profile.json
 core/persona/user_profile.backup.json
 core/persona/user_profile.json.tmp
+core/persona/contacts.json
 # IRA's logo ships with the app
 !assets/logo/*.png
 !assets/logo/*.ico
