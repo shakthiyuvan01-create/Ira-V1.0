@@ -3260,7 +3260,35 @@ class SettingsOverlay(QWidget):
         test_lay.addStretch(1)
         lay.addWidget(test_box)
 
+        # English-only listening: voice in other languages is ignored.
+        self._english_only = True
+        self._english_only_btn = QPushButton("ENGLISH-ONLY LISTENING: ON")
+        self._english_only_btn.setFixedHeight(30)
+        self._english_only_btn.setFont(_font(8, QFont.Weight.Bold))
+        self._english_only_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._english_only_btn.setStyleSheet(
+            f"QPushButton {{ background: {C.PANEL2}; color: {C.TEXT_MED}; "
+            f"border: 1px solid {C.BORDER}; border-radius: 10px; }}"
+            f"QPushButton:hover {{ color: {C.PRI}; border-color: {C.BORDER_B}; }}"
+        )
+        self._english_only_btn.clicked.connect(self._on_english_only_click)
+        box, bl = self._make_field(
+            "mic", "ENGLISH-ONLY LISTENING",
+            "Only respond to spoken English. Speech in Telugu, Hindi or other "
+            "languages is ignored and noted in the log. Typed chat is not affected.")
+        bl.addWidget(self._english_only_btn)
+        lay.addWidget(box)
+
         lay.addStretch(1)
+
+    def _on_english_only_click(self):
+        self._set_english_only(not self._english_only)
+
+    def _set_english_only(self, on: bool):
+        self._english_only = bool(on)
+        self._english_only_btn.setText(
+            "ENGLISH-ONLY LISTENING: ON" if self._english_only
+            else "ENGLISH-ONLY LISTENING: OFF")
 
     def _build_remote_page(self):
         scroll, lay = self._page()
@@ -3350,6 +3378,8 @@ class SettingsOverlay(QWidget):
             v = self._audio_input.currentText().strip()
             if v:
                 out["audio_input_device"] = v
+        if hasattr(self, '_english_only'):
+            out["english_only_listening"] = self._english_only
         return out
 
     def _save(self):
@@ -3415,6 +3445,8 @@ class SettingsOverlay(QWidget):
             cfg_path = BASE_DIR / "core" / "persona" / "persona_config.json"
             if cfg_path.exists():
                 cfg = _json.loads(cfg_path.read_text(encoding="utf-8"))
+                if hasattr(self, '_english_only_btn'):
+                    self._set_english_only(cfg.get("english_only_listening", True))
                 out_dev = cfg.get("audio_output_device", "")
                 in_dev = cfg.get("audio_input_device", "")
                 if out_dev and hasattr(self, '_audio_output'):
