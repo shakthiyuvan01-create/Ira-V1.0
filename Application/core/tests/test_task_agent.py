@@ -64,11 +64,14 @@ class _Base(unittest.TestCase):
         mouse_control.set_enabled(True)
         self.act = FakeAct()
         self.launched = []
+        self.named = {}          # controls the fake UI Automation can find by name
 
     def tearDown(self):
         mouse_control.set_enabled(False)
 
     def agent(self, decide, observe=None, **kw):
+        kw.setdefault("locate", lambda name, role="", timeout=0, stop=None: self.named.get(name))
+        kw.setdefault("settle", None)
         return TaskAgent("1. Open Arduino IDE. 2. File > Preferences.", observe=observe or screen(),
                          decide=decide, act=self.act, launch=lambda app: self.launched.append(app) or "Opened",
                          pause=0, watch_esc=False, **kw)
@@ -124,6 +127,53 @@ class LoopTests(_Base):
         decide = lambda prompt, image: '{"action":"press","keys":"tab"}'
         result = self.agent(decide, max_steps=3).run()
         self.assertEqual((result.status, result.steps), ("limit", 3))
+
+
+class BatchTests(_Base):
+    def test_one_ai_call_runs_several_actions(self):
+        self.named = {"Preferences...": "PrefsItem", "OK": "OkButton"}
+        decide = script(
+            {"actions": [{"action": "launch", "app": "Arduino IDE"},
+                         {"action": "click", "element": 3},           # stale after launch, but has no name
+                         ]},
+            {"actions": [{"action": "click", "element": 3, "name": "File"},
+                         {"action": "click", "name": "Preferences..."},
+                         {"action": "type", "text": "C:\\x", "name": "Sketchbook"},  # not found -> stop
+                         {"action": "click", "name": "OK"}]},
+            {"action": "done", "summary": "ok"},
+        )
+        result = self.agent(decide, observe=screen({3: "File"})).run()
+        self.assertEqual(result.status, "done")
+        self.assertEqual(len(decide.prompts), 3)
+        # Round 1: the element number after a launch is refused, not clicked blindly.
+        self.assertIn("SKIPPED", result.log[1])
+        # Round 2: number on the fresh screen, then names found again locally.
+        self.assertEqual([c[1] for c in self.act.calls], ["File", "PrefsItem"])
+        self.assertIn("no control named 'Sketchbook'", result.log[4])
+        self.assertEqual(len(result.log), 5)          # the OK click waited for a fresh look
+
+    def test_done_in_a_batch_is_only_believed_on_a_fresh_screen(self):
+        decide = script(
+            {"actions": [{"action": "press", "keys": "enter"}, {"action": "done", "summary": "early"}]},
+            {"action": "done", "summary": "checked"},
+        )
+        result = self.agent(decide).run()
+        self.assertEqual((result.status, result.message), ("done", "checked"))
+
+    def test_bare_list_reply(self):
+        decide = script('[{"action":"press","keys":"tab"},{"action":"press","keys":"enter"}]',
+                        {"action": "done", "summary": "ok"})
+        self.agent(decide).run()
+        self.assertEqual(self.act.calls, [("press", "tab"), ("press", "enter")])
+
+    def test_time_budget(self):
+        decide = lambda prompt, image: '{"action":"press","keys":"tab"}'
+        result = self.agent(decide, time_budget=0.0001).run()
+        self.assertEqual(result.status, "limit")
+        self.assertIn("minutes", result.message)
+
+    def test_open_url_is_limited_to_safe_links(self):
+        self.assertTrue(task_agent._open_url("file:///C:/Windows/system32/cmd.exe").startswith("refused"))
 
 
 class BusyAITests(_Base):
@@ -214,6 +264,10 @@ class RecognitionTests(unittest.TestCase):
         self.assertEqual(task_agent.match_task("Ira, follow these steps\n" + self.STEPS), self.STEPS)
         self.assertEqual(task_agent.match_task(self.STEPS), self.STEPS)
         self.assertTrue(task_agent.match_task("do this task: open notepad and type hello"))
+        ask = ("Open Gmail and write the Gmail to someone@example.com that I am busy. "
+               "The subject is \"I am busy,\" and the order is high. Just okay. do this tak")
+        self.assertTrue(task_agent.match_task(ask).startswith("Open Gmail"))
+        self.assertTrue(task_agent.match_task("open notepad and type hi, do this task."))
 
     def test_pasted_steps_without_numbers(self):
         # Exactly how the steps arrived from the chat box on the user's PC.
@@ -257,7 +311,7 @@ class BackgroundTests(unittest.TestCase):
             finished=lambda r: (results.append(r), done.set()),
             observe=screen(), decide=script({"action": "press", "keys": "enter"},
                                             {"action": "done", "summary": "All done."}),
-            act=FakeAct(), pause=0, watch_esc=False)
+            act=FakeAct(), pause=0, watch_esc=False, settle=None)
         self.assertIn("Starting the task", reply)
         self.assertTrue(done.wait(5))
         self.assertEqual(results[0].message, "All done.")

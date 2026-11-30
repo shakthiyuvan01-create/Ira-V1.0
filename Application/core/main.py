@@ -2416,6 +2416,30 @@ class JarvisLive:
                 return spoken
             return report
 
+        # Phone calls: "call Raju", "call Raju on WhatsApp". Placed directly through
+        # Phone Link / WhatsApp; hands over to the task agent only if that gets stuck.
+        try:
+            from core import call_intents
+            call_command = call_intents.match(command)
+            if call_command:
+                from core import task_agent as _ta
+
+                def _call_task_finished(result, _self=self):
+                    _self.ui.write_log(f"IRA: {result.message}")
+                    append_chat("IRA", result.message)
+                    _self.speak(result.message)
+
+                def _start_call_task(task_text):
+                    return _ta.start(task_text, log=self.ui.write_log, finished=_call_task_finished)
+
+                self.ui.write_log(f"SYS: Call: {call_command['who']} ({call_command['app']})")
+                loop = asyncio.get_running_loop()
+                return await loop.run_in_executor(
+                    None, lambda: call_intents.handle(call_command, log=self.ui.write_log,
+                                                      start_task=_start_call_task))
+        except Exception as call_error:
+            print(f"[Call] fast command skipped: {call_error}")
+
         # Task agent: "do this task: 1. open Arduino IDE ... 2. ..." (or a pasted numbered
         # list of steps) runs in the background, one look-and-act step at a time.
         try:

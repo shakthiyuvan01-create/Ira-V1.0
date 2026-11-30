@@ -49,7 +49,7 @@ class GeminiProvider(Provider):
         return r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
 
     def vision(self, prompt: str, image_b64: str, mime: str = "image/jpeg",
-               max_tokens: int = 900) -> str:
+               max_tokens: int = 900, *, fast: bool = False, model: str = "") -> str:
         """Analyze an image using Gemini vision capabilities.
 
         Accepts either the documented form vision(prompt, image_b64, mime)
@@ -76,12 +76,25 @@ class GeminiProvider(Provider):
         if not image_b64:
             raise ValueError("vision() called without image data")
         url = ("https://generativelanguage.googleapis.com/v1beta/models/"
-               + self.default_model + ":generateContent")
+               + (model or self.default_model) + ":generateContent")
+        config = {"maxOutputTokens": max_tokens}
+        if fast:
+            # Computer-control planning: no hidden "thinking" (on 2.5 Flash it adds
+            # 5-20 s per call and eats the output budget, which left replies empty)
+            # and a JSON-only answer so nothing has to be fished out of prose.
+            config.update({"temperature": 0.1, "responseMimeType": "application/json",
+                           "thinkingConfig": {"thinkingBudget": 0}})
         r = requests.post(url, json={"contents": [{"parts": [
             {"text": prompt or "Describe this image in detail."},
             {"inline_data": {"mime_type": mime, "data": image_b64}}]}],
-            "generationConfig": {"maxOutputTokens": max_tokens}},
-            headers={"x-goog-api-key": key}, timeout=(10, 45))
+            "generationConfig": config},
+            headers={"x-goog-api-key": key}, timeout=(8, 30) if fast else (10, 45))
+        if fast and r.status_code == 400 and "thinking" in r.text.lower():
+            # A model without a thinking switch (e.g. 2.0 Flash): ask again without it.
+            config.pop("thinkingConfig", None)
+            r = requests.post(url, json={"contents": [{"parts": [
+                {"text": prompt}, {"inline_data": {"mime_type": mime, "data": image_b64}}]}],
+                "generationConfig": config}, headers={"x-goog-api-key": key}, timeout=(8, 30))
         r.raise_for_status()
         payload = r.json()
         try:
