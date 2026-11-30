@@ -30,6 +30,20 @@ class StudioIntentTests(unittest.TestCase):
         for text, expected in cases.items():
             self.assertEqual(studio_intents.match(text), expected, text)
 
+    def test_gesture_mode_commands(self):
+        on = {"action": "gesture", "on": True}
+        off = {"action": "gesture", "on": False}
+        cases = {
+            "gesture mode on": on, "Ira, turn on gesture mode": on, "start hand control": on,
+            "control the studio with my hands": on, "enable hand tracking please": on,
+            "gesture mode off": off, "turn off hand control": off, "stop gestures": off,
+        }
+        for text, expected in cases.items():
+            self.assertEqual(studio_intents.match(text), expected, text)
+            self.assertEqual(studio_intents.gesture_command(text), expected, text)
+        self.assertIsNone(studio_intents.gesture_command("open chrome"))
+        self.assertIsNone(studio_intents.gesture_command("hand me the cube"))
+
     def test_unrelated_speech_is_left_alone(self):
         for text in ("open chrome", "what's the weather", "make me a sandwich"):
             self.assertIsNone(studio_intents.match(text), text)

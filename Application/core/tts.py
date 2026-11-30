@@ -412,11 +412,49 @@ def speech_chunks(text: str, first_words: int = 4) -> list[str]:
     return sentences
 
 
+# ---------------------------------------------------------------------------
+# Speaking pace: one "tts_speed" setting (api_keys.json) for every engine.
+# 1.0 is each voice's normal pace; IRA defaults to a brisk 1.3.
+# ---------------------------------------------------------------------------
+
+DEFAULT_SPEECH_SPEED = 1.3
+
+
+def speech_speed(config: dict | None = None) -> float:
+    try:
+        value = float((config or {}).get("tts_speed", DEFAULT_SPEECH_SPEED))
+    except (TypeError, ValueError):
+        value = DEFAULT_SPEECH_SPEED
+    return max(0.5, min(2.0, value))
+
+
+def edge_rate(speed: float) -> str:
+    """Edge TTS rate string, e.g. 1.3 -> '+30%'."""
+    return f"{round((speed - 1.0) * 100):+d}%"
+
+
+def sapi_rate(speed: float) -> int:
+    """Windows SAPI rate (-10..10), e.g. 1.3 -> 3."""
+    return max(-10, min(10, round((speed - 1.0) * 10)))
+
+
+def gemini_pace(speed: float) -> str:
+    """Pace instruction for Gemini's prompt-steered voice ('' at normal pace)."""
+    if speed >= 1.2:
+        return "Speak fast, at a brisk, energetic pace with only short pauses."
+    if speed > 1.05:
+        return "Speak a little faster than a normal conversation."
+    if speed < 0.9:
+        return "Speak slowly and clearly."
+    return ""
+
+
 class EdgeTTSEngine:
     """Microsoft EdgeTTS – free, requires internet."""
 
-    def __init__(self, voice: str = "en-US-GuyNeural"):
+    def __init__(self, voice: str = "en-US-GuyNeural", rate: str = "+0%"):
         self.voice = voice
+        self.rate = rate
 
     def speak(self, text: str) -> None:
         if thread_token() is None:
@@ -431,7 +469,7 @@ class EdgeTTSEngine:
 
     async def _synth(self, text: str) -> bytes:
         import edge_tts
-        comm = edge_tts.Communicate(text, self.voice)
+        comm = edge_tts.Communicate(text, self.voice, rate=self.rate)
         buf  = bytearray()
         async for chunk in comm.stream():
             if chunk["type"] == "audio":
@@ -867,7 +905,7 @@ def create_tts_player(config: dict) -> TTSPlayer:
     engine_name = config.get("tts_engine", "edgetts").lower()
     if engine_name == "kokoro":
         voice  = config.get("tts_voice", "af_heart")
-        speed  = float(config.get("tts_speed", 1.0))
+        speed  = speech_speed(config)
         engine = None
         if KokoroOnnxEngine.configured():
             try:
@@ -886,5 +924,5 @@ def create_tts_player(config: dict) -> TTSPlayer:
         engine   = FishAudioTTSEngine(api_key=api_key, model_id=model_id)
     else:   # edgetts (default)
         voice  = config.get("tts_voice", "en-US-GuyNeural")
-        engine = EdgeTTSEngine(voice=voice)
+        engine = EdgeTTSEngine(voice=voice, rate=edge_rate(speech_speed(config)))
     return TTSPlayer(engine)
