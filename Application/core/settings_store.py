@@ -178,3 +178,51 @@ def get_spoken_language() -> str:
         return load_profile().get("language", "").strip()
     except Exception:
         return ""
+
+
+# ── Social accounts (Settings → Social) ─────────────────────────────────────
+
+def load_social() -> dict:
+    """Current Instagram / YouTube setup for the Social page."""
+    cfg = _read_json(API_FILE)
+    try:
+        from actions import social_youtube
+        yt_status = social_youtube.status()
+    except Exception as e:
+        yt_status = f"Unavailable: {e}"
+    return {
+        "instagram_access_token": cfg.get("instagram_access_token", ""),
+        "instagram_user_id":      cfg.get("instagram_user_id", ""),
+        "instagram_page_id":      cfg.get("instagram_page_id", ""),
+        "youtube_status":         yt_status,
+    }
+
+
+def save_social(updates: dict) -> dict:
+    """Persist non-empty social fields. Blank fields are left unchanged.
+    Returns {"saved": [...], "errors": [...]}."""
+    saved: list[str] = []
+    errors: list[str] = []
+
+    client = (updates.get("youtube_client_secret") or "").strip()
+    if client:
+        try:
+            from actions import social_youtube
+            msg = social_youtube.save_client_secret(client)
+            saved.append("YouTube client")
+            if "Web client" in msg:
+                errors.append("Use a Desktop app OAuth client for YouTube.")
+        except Exception as e:
+            errors.append(f"YouTube: {e}")
+
+    try:
+        from actions import social_instagram
+        saved += social_instagram.save_credentials(
+            updates.get("instagram_access_token", ""),
+            updates.get("instagram_user_id", ""),
+            updates.get("instagram_page_id", ""),
+        )
+    except Exception as e:
+        errors.append(f"Instagram: {e}")
+
+    return {"saved": saved, "errors": errors}
