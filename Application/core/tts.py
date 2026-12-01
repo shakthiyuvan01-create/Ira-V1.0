@@ -454,6 +454,43 @@ def speech_chunks(text: str, first_words: int = 4) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
+# What IRA said recently: lets the microphone ignore her own voice
+# ---------------------------------------------------------------------------
+
+_spoken_log: "deque[tuple[float, str]]" = deque(maxlen=200)
+_WORD = re.compile(r"[a-z0-9']+")
+
+
+def note_spoken(text: str) -> None:
+    """Remember text handed to a voice, so a transcript of it can be recognised as echo."""
+    words = _WORD.findall(str(text or "").lower())
+    if words:
+        _spoken_log.append((time.monotonic(), " ".join(words)))
+
+
+def is_own_echo(transcript: str, window: float = 60.0) -> bool:
+    """True when a microphone transcript is just IRA's own recent speech.
+
+    Laptop speakers feed IRA's voice back into the mic. Without this check
+    a fragment such as "You bet." was taken as a new request: IRA cut her
+    own reply short and then answered herself.
+    """
+    heard = _WORD.findall(str(transcript or "").lower())
+    if not heard:
+        return False
+    cutoff = time.monotonic() - window
+    recent = " ".join(text for at, text in tuple(_spoken_log) if at >= cutoff)
+    if not recent:
+        return False
+    said = set(recent.split())
+    found = sum(1 for word in heard if word in said)
+    if len(heard) <= 3:
+        # Short fragments: every word, in order, somewhere in what she said.
+        return f" {' '.join(heard)} " in f" {recent} "
+    return found / len(heard) >= 0.8
+
+
+# ---------------------------------------------------------------------------
 # Speaking rate
 # ---------------------------------------------------------------------------
 
@@ -637,6 +674,7 @@ class SpeechFeed:
         if not piece or not re.search(r"\w", piece):
             return
         self._emitted += 1
+        note_spoken(piece)
         self._q.put(piece)
 
     # ── consumer side ────────────────────────────────────────────────────

@@ -41,5 +41,30 @@ class EchoFalseAlarmTests(unittest.TestCase):
         self.assertLess(vad.speech_seconds(end), 0.7)       # what it should have compared
 
 
+class OwnVoiceTranscriptTests(unittest.TestCase):
+    def setUp(self):
+        import types as _types
+        sys.modules.setdefault("sounddevice", _types.SimpleNamespace(OutputStream=object))
+        from core import tts
+        self.tts = tts
+        tts._spoken_log.clear()
+        tts.note_spoken("You bet! Artificial intelligence is the capability of computational systems "
+                        "to perform tasks associated with human intelligence, such as learning.")
+
+    def test_fragment_of_her_own_reply_is_ignored(self):
+        self.assertTrue(self.tts.is_own_echo("You bet."))
+        self.assertTrue(self.tts.is_own_echo("tasks associated with human intelligence such as"))
+
+    def test_real_requests_get_through(self):
+        self.assertFalse(self.tts.is_own_echo("Stop."))
+        self.assertFalse(self.tts.is_own_echo("Open Google and search for Reddit"))
+        self.assertFalse(self.tts.is_own_echo("what is artificial intelligence used for in hospitals"))
+
+    def test_old_speech_is_forgotten(self):
+        self.tts._spoken_log.clear()
+        self.tts._spoken_log.append((time.monotonic() - 120, "you bet"))
+        self.assertFalse(self.tts.is_own_echo("You bet."))
+
+
 if __name__ == "__main__":
     unittest.main()

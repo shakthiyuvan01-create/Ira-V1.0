@@ -1711,6 +1711,7 @@ class JarvisLive:
         if not text or not text.strip():
             return
         from core import tts as _tts
+        _tts.note_spoken(text)
         with self._speaking_lock:
             if self._stop_requested or self._closing:
                 return
@@ -3348,18 +3349,18 @@ class JarvisLive:
     def _note_barge_false_alarm(self) -> None:
         """IRA's own voice through the speakers kept pausing her ("hi ... hello ...").
 
-        After three short false alarms within 20 s, stop pausing for her echo
-        for 30 s, so her reply plays smoothly. STOP still works, and the
+        After two short false alarms within 30 s, stop pausing for her echo
+        for 2 minutes, so her replies play smoothly. STOP still works, and the
         detector has meanwhile learned to expect more echo.
         """
         now = time.monotonic()
-        alarms = [t for t in getattr(self, "_barge_false_alarms", []) if now - t < 20.0]
+        alarms = [t for t in getattr(self, "_barge_false_alarms", []) if now - t < 30.0]
         alarms.append(now)
         self._barge_false_alarms = alarms
-        if len(alarms) >= 3:
+        if len(alarms) >= 2:
             self._barge_false_alarms = []
-            self._barge_echo_hold_until = now + 30.0
-            print("[Barge-in] mic keeps hearing IRA's own voice; not pausing for 30 s")
+            self._barge_echo_hold_until = now + 120.0
+            print("[Barge-in] mic keeps hearing IRA's own voice; not pausing for 2 min")
 
     def _on_user_voice(self, event, vad=None) -> None:
         """React to the microphone's voice detector (runs on the audio thread)."""
@@ -4682,6 +4683,10 @@ class JarvisLive:
                         transcription = getattr(server, "input_transcription", None)
                         text = (getattr(transcription, "text", "") or "").strip()
                         if text and not self.ui.muted:
+                            if _tts.is_own_echo(text):
+                                # The mic heard IRA through the speakers.
+                                print(f"[Echo] Ignored IRA's own voice: {text!r}")
+                                continue
                             self._on_text_command(text)
             except asyncio.CancelledError:
                 raise
