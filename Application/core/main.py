@@ -353,6 +353,55 @@ TOOL_DECLARATIONS = [
         }
     },
     {
+        "name": "youtube_account",
+        "description": (
+            "Manages the USER'S OWN YouTube channel (not playback; use youtube_video to play or search). "
+            "Use for: channel stats/subscribers/views, listing their latest uploads, reading the latest "
+            "comments on their videos, replying to a comment, uploading a video, or connecting the account. "
+            "Read comments before replying; the comment is referred to by its number from that list. "
+            "upload and reply show a confirmation on screen; tell the user to confirm it there."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action":      {"type": "STRING", "description": "stats | videos | comments | reply | upload | connect"},
+                "count":       {"type": "INTEGER", "description": "How many videos/comments to read (default 5)"},
+                "comment":     {"type": "STRING", "description": "reply: comment number from the last list read, or a comment id"},
+                "text":        {"type": "STRING", "description": "reply: the reply text"},
+                "path":        {"type": "STRING", "description": "upload: full path of the video file. Empty = newest video in Videos/Desktop/Downloads"},
+                "title":       {"type": "STRING", "description": "upload: video title"},
+                "description": {"type": "STRING", "description": "upload: video description"},
+                "privacy":     {"type": "STRING", "description": "upload: private | unlisted | public (default private)"},
+                "tags":        {"type": "STRING", "description": "upload: comma-separated tags"},
+            },
+            "required": ["action"]
+        }
+    },
+    {
+        "name": "instagram_account",
+        "description": (
+            "Manages the USER'S OWN Instagram Business/Creator account. "
+            "Use for: follower count and insights, latest posts, reading comments on their posts, "
+            "replying to a comment, reading their latest DMs, and posting a photo or reel. "
+            "Read comments before replying; the comment is referred to by its number from that list. "
+            "Photos must be a public https image link; reels can be a local video file. "
+            "post and reply show a confirmation on screen; tell the user to confirm it there."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action":  {"type": "STRING", "description": "profile | posts | comments | dms | reply | post"},
+                "count":   {"type": "INTEGER", "description": "How many items to read (default 5)"},
+                "comment": {"type": "STRING", "description": "reply: comment number from the last list read, or a comment id"},
+                "text":    {"type": "STRING", "description": "reply: the reply text"},
+                "path":    {"type": "STRING", "description": "post: public https image/video URL, or a local video file path for a reel"},
+                "kind":    {"type": "STRING", "description": "post: photo | reel (guessed from the file if empty)"},
+                "caption": {"type": "STRING", "description": "post: caption text"},
+            },
+            "required": ["action"]
+        }
+    },
+    {
         "name": "generate_images",
         "description": (
             "Generates AI images from a text description using Stable Diffusion. "
@@ -2416,6 +2465,19 @@ class JarvisLive:
                 return spoken
             return report
 
+        # Instagram / YouTube: "read my YouTube comments", "read my Instagram DMs",
+        # "upload this video to YouTube", "reply to comment 2 with thanks". Writes
+        # still wait for the on-screen confirmation inside the tool.
+        try:
+            from core import social_intents
+            social_command = social_intents.match(command)
+            if social_command:
+                tool, social_args = social_command
+                self.ui.write_log(f"SYS: {tool.split('_')[0].title()}: {social_args['action']}")
+                return await self._run_social_tool(tool, social_args)
+        except Exception as social_error:
+            print(f"[Social] fast command skipped: {social_error}")
+
         # Phone calls: "call Raju", "call Raju on WhatsApp". Placed directly through
         # Phone Link / WhatsApp; hands over to the task agent only if that gets stuck.
         try:
@@ -3385,6 +3447,58 @@ class JarvisLive:
                     "Nothing else was done; ask the user to answer that dialog first.")
         return _confirm.request(key=key, title=title, detail=detail, run=run)
 
+    async def _run_social_tool(self, name: str, args: dict) -> str:
+        """Instagram / YouTube. Reads run at once; posting, uploading and replying
+        are parked behind the on-screen confirmation (core/confirm.py)."""
+        from actions import social_instagram, social_youtube
+        from core import social_intents
+
+        mod = social_youtube if name == "youtube_account" else social_instagram
+        label = "YouTube" if mod is social_youtube else "Instagram"
+        args = dict(args or {})
+        action = str(args.get("action") or "").lower()
+        loop = asyncio.get_running_loop()
+
+        if not mod.is_write(args):
+            social_intents.note_platform(name, action)
+            if action == "connect":
+                self.ui.write_log("SYS: Opening the browser to sign in to YouTube...")
+            fn = social_youtube.youtube_account if mod is social_youtube else social_instagram.instagram_account
+            result = await loop.run_in_executor(None, lambda: fn(parameters=args, player=self.ui))
+            if "\n" in result and hasattr(self.ui, "show_content"):
+                try:
+                    self.ui.show_content(label.upper(), result)
+                except Exception:
+                    pass
+            return result
+
+        # "upload this video" / "post this photo": a path or link on the clipboard wins
+        # over guessing the newest file.
+        if action in ("upload", "post") and not (args.get("path") or args.get("url")):
+            try:
+                import pyperclip
+                clip = (pyperclip.paste() or "").strip().strip('"')
+                if clip and "\n" not in clip and (clip.lower().startswith("https://") or Path(clip).is_file()):
+                    args["path"] = clip
+            except Exception:
+                pass
+
+        try:
+            title, detail = await loop.run_in_executor(None, lambda: mod.describe_write(args))
+        except (ValueError, FileNotFoundError, mod.NotConnected) as e:
+            return str(e)
+        except Exception as e:
+            return f"{label} {action} failed: {e}"
+
+        progress = lambda msg: self.ui.write_log(f"SYS: {msg}")
+
+        def _job(a=dict(args)) -> str:
+            message = mod.run_write(a, progress=progress)
+            self._announce(message)
+            return message
+
+        return self._request_user_confirmation(f"{name}_{action}", title, detail[:4000], run=_job)
+
     async def _execute_tool(self, fc) -> types.FunctionResponse:
         name = fc.name
         args = dict(fc.args or {})
@@ -3517,6 +3631,9 @@ class JarvisLive:
             elif name == "youtube_video":
                 r = await loop.run_in_executor(None, lambda: youtube_video(parameters=args, response=None, player=self.ui))
                 result = r or "Done."
+
+            elif name in ("youtube_account", "instagram_account"):
+                result = await self._run_social_tool(name, args)
 
             elif name == "generate_images":
                 r = await loop.run_in_executor(None, lambda: image_generator(parameters=args, response=None, player=self.ui, speak=self.speak))
