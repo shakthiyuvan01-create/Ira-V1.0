@@ -758,7 +758,12 @@ _metrics = _SysMetrics()
 # ─────────────────────────────────────────────────────────────────────────────
 
 class HudCanvas(QWidget):
-    _NUM_PARTICLES = 600
+    _NUM_PARTICLES = 900
+    _NUM_ORBIT = 132        # sparks riding three tilted orbit rings
+    _NUM_MOTES = 64         # faint dust drifting in the halo around the core
+    _MAX_BURST = 90         # cap on live burst sparks (keeps frames cheap)
+    _ADD = QPainter.CompositionMode.CompositionMode_Plus
+    _OVER = QPainter.CompositionMode.CompositionMode_SourceOver
     _SPEC_N = 44
 
     def __init__(self, face_path: str, parent=None):
@@ -785,6 +790,11 @@ class HudCanvas(QWidget):
         self._energy = 0.0
         self._target_energy = 0.0
         self._burst_particles: list[dict] = []
+        self._orbit_rings = self._init_orbit_rings()
+        self._orbit = self._init_orbit(HudCanvas._NUM_ORBIT)
+        self._motes = [self._new_mote(fresh=True) for _ in range(HudCanvas._NUM_MOTES)]
+        self._bloom_cache: dict[tuple, QPixmap] = {}
+        self._pulse = 0.0   # smoothed live voice level, drives the core bloom
         self._spec_heights: list[float] = [0.0] * HudCanvas._SPEC_N
 
         # Live audio levels (0..1), written from audio threads, read each frame.
@@ -844,7 +854,7 @@ class HudCanvas(QWidget):
                 ),
                 "color_blend": random.uniform(0, 1),
                 "br": random.uniform(0.50, 1.0),
-                "use_glow": random.random() < 0.16,
+                "use_glow": random.random() < 0.24,
                 "phase": random.uniform(0, 2 * math.pi),
                 "wf1": wf1,
                 "wf2": wf2,
@@ -864,6 +874,75 @@ class HudCanvas(QWidget):
                 "tp": (theta + phi) * 2.5,
             })
         return particles
+
+    @staticmethod
+    def _init_orbit_rings() -> list[tuple[float, float, float, float, float]]:
+        """Three tilted rings around the sphere: (radius, cos/sin of the tilt,
+        cos/sin of the node angle). Precomputed so the paint path is just mults."""
+        rings = []
+        for radius, incl, node in ((1.26, 1.18, 0.35), (1.36, -0.92, 2.2), (1.14, 0.34, 4.1)):
+            rings.append((radius, math.cos(incl), math.sin(incl),
+                          math.cos(node), math.sin(node)))
+        return rings
+
+    def _init_orbit(self, count: int) -> list[dict]:
+        orbit = []
+        for i in range(count):
+            ring = i % len(self._orbit_rings)
+            orbit.append({
+                "ring": ring,
+                "a": random.uniform(0, 2 * math.pi),
+                # alternate rings spin opposite ways; jitter keeps them loose
+                "w": (1 if ring != 1 else -1) * random.uniform(0.7, 1.3),
+                "rj": random.uniform(-0.05, 0.05),
+                "yj": random.uniform(-0.035, 0.035),
+                "size": random.uniform(3.0, 4.8) if random.random() < 0.2
+                        else random.uniform(1.6, 2.6),
+                "cb": int(random.uniform(0, 7.99)),
+                "tw": random.uniform(0, 2 * math.pi),
+            })
+        return orbit
+
+    @staticmethod
+    def _new_mote(fresh: bool = False) -> dict:
+        return {
+            "ang": random.uniform(0, 2 * math.pi),
+            # radius as a fraction of the widget's short side
+            "r": random.uniform(0.20, 0.44) if fresh else random.uniform(0.20, 0.30),
+            "vr": random.uniform(0.0004, 0.0014),
+            "va": random.uniform(-0.004, 0.004),
+            "life": random.uniform(0.2, 1.0) if fresh else 1.0,
+            "size": random.uniform(1.0, 2.6),
+            "cb": int(random.uniform(0, 7.99)),
+            "tw": random.uniform(0, 2 * math.pi),
+        }
+
+    def _get_bloom(self, r: int, eb: int) -> QPixmap:
+        """Bright core bloom sprite: white-hot centre fading through cyan into
+        a blue/green halo. Cached per (radius, energy bucket)."""
+        key = (r, eb)
+        pm = self._bloom_cache.get(key)
+        if pm is None:
+            if len(self._bloom_cache) > 48:
+                self._bloom_cache.clear()
+            d = r * 2 + 2
+            pm = QPixmap(d, d)
+            pm.fill(Qt.GlobalColor.transparent)
+            q = QPainter(pm)
+            q.setRenderHint(QPainter.RenderHint.Antialiasing)
+            eq = eb / 7.0
+            g = QRadialGradient(d / 2, d / 2, r)
+            g.setColorAt(0.0,  QColor(225, 250, 255, 130 + int(eq * 60)))
+            g.setColorAt(0.06, QColor(150, 230, 255, 95 + int(eq * 45)))
+            g.setColorAt(0.22, QColor(30, 180, 255, 45 + int(eq * 25)))
+            g.setColorAt(0.55, QColor(0, 220, 170, 14 + int(eq * 12)))
+            g.setColorAt(1.0,  QColor(0, 255, 136, 0))
+            q.setBrush(QBrush(g))
+            q.setPen(Qt.PenStyle.NoPen)
+            q.drawEllipse(QPointF(d / 2, d / 2), r, r)
+            q.end()
+            self._bloom_cache[key] = pm
+        return pm
 
     def _rotate(self, x: float, y: float, z: float) -> tuple[float, float, float]:
         cos_y, sin_y = math.cos(self._rot_y), math.sin(self._rot_y)
@@ -933,8 +1012,8 @@ class HudCanvas(QWidget):
         q.setRenderHint(QPainter.RenderHint.Antialiasing)
         q.scale(sw / W, sh / H)   # draw in widget coords, rasterised at 0.5×
 
-        glow_r = fw * 0.42
-        gi = 12 + int(eq * 16)
+        glow_r = fw * 0.46
+        gi = 22 + int(eq * 30)
         q.setBrush(QBrush(_radial(cx, cy, glow_r, [
             (0.0,  QColor(120, 220, 255, gi)),
             (0.35, QColor(0, 175, 255, max(0, gi - 5))),
@@ -946,12 +1025,12 @@ class HudCanvas(QWidget):
 
         side_r = fw * 0.5
         q.setBrush(QBrush(_radial(cx - fw * 0.24, cy + fw * 0.10, side_r, [
-            (0.0, QColor(0, 175, 255, 8 + int(eq * 6))),
+            (0.0, QColor(0, 175, 255, 14 + int(eq * 12))),
             (1.0, QColor(0, 175, 255, 0)),
         ])))
         q.drawEllipse(QPointF(cx, cy), side_r, side_r)
         q.setBrush(QBrush(_radial(cx + fw * 0.24, cy + fw * 0.10, side_r, [
-            (0.0, QColor(0, 255, 136, 7 + int(eq * 6))),
+            (0.0, QColor(0, 255, 136, 12 + int(eq * 12))),
             (1.0, QColor(0, 255, 136, 0)),
         ])))
         q.drawEllipse(QPointF(cx, cy), side_r, side_r)
@@ -1026,10 +1105,32 @@ class HudCanvas(QWidget):
         self._rot_y += 0.005 * speed + 0.0012 * math.sin(self._motion_time * 0.2)
         self._rot_x += 0.002 * speed + 0.0006 * math.cos(self._motion_time * 0.26)
 
-        if e > 0.1 and random.random() < e * 0.12:
+        # live voice level, smoothed — pulses the core bloom with each syllable
+        self._pulse += ((voice if self._ira_audible else 0.0) - self._pulse) * 0.45
+
+        # orbit sparks: a lazy drift at idle, whipping round while IRA speaks
+        ow = (self._tmr.interval() / 1000.0) * (0.22 + e * 1.6)
+        for o in self._orbit:
+            o["a"] += o["w"] * ow
+
+        # halo dust: drifts slowly outward, fades, respawns near the shell
+        mote_k = 1.0 + e * 2.5
+        for i, m in enumerate(self._motes):
+            m["r"] += m["vr"] * mote_k
+            m["ang"] += m["va"] * mote_k
+            m["life"] -= 0.004 * mote_k
+            if m["life"] <= 0 or m["r"] > 0.5:
+                self._motes[i] = self._new_mote()
+
+        # sparks thrown off the shell — a faint trickle at idle, a steady
+        # spray while speaking (several per frame at peak), hard-capped
+        rate = 0.04 + e * 0.9
+        n_new = int(rate) + (1 if random.random() < rate - int(rate) else 0)
+        n_new = min(n_new, HudCanvas._MAX_BURST - len(self._burst_particles))
+        for _ in range(max(0, n_new)):
             theta = random.uniform(0, 2 * math.pi)
             phi = math.acos(2 * random.uniform(0, 1) - 1)
-            speed_out = random.uniform(2.0, 5.0) * e
+            speed_out = random.uniform(1.2, 2.4) + random.uniform(2.0, 5.0) * e
             self._burst_particles.append({
                 "x": math.sin(phi) * math.cos(theta),
                 "y": math.sin(phi) * math.sin(theta),
@@ -1038,12 +1139,12 @@ class HudCanvas(QWidget):
                 "vy": math.sin(phi) * math.sin(theta) * speed_out,
                 "vz": math.cos(phi) * speed_out,
                 "life": 1.0,
-                "size": random.uniform(2.0, 4.0),
+                "size": random.uniform(1.4, 4.2),
                 "color_blend": random.uniform(0, 1),
             })
 
         dt = 0.033
-        decay = 0.03 + e * 0.04
+        decay = 0.022 + e * 0.035
         alive = []
         for bp in self._burst_particles:
             bp["life"] -= decay
@@ -1105,6 +1206,19 @@ class HudCanvas(QWidget):
         breath = breath_idle + (breath_speak - breath_idle) * e
         pulse  = pulse_idle + (pulse_speak - pulse_idle) * e
         sphere_r = fw * 0.30 * breath * pulse
+        pv = self._pulse
+        ADD, OVER = HudCanvas._ADD, HudCanvas._OVER
+
+        # ── Core bloom: additive white-hot heart that swells with the voice ─
+        if not self.muted:
+            br_r = int(fw * (0.30 + 0.05 * e + 0.05 * pv) * breath / 4) * 4
+            bloom = self._get_bloom(max(8, br_r), int(e * 7.99))
+            p.setCompositionMode(ADD)
+            p.setOpacity(min(1.0, 0.50 + 0.12 * e + 0.30 * pv
+                             + 0.06 * math.sin(t * 0.9)))
+            p.drawPixmap(int(cx - bloom.width() / 2), int(cy - bloom.height() / 2), bloom)
+            p.setOpacity(1.0)
+            p.setCompositionMode(OVER)
 
         # rotation trig hoisted once per frame — the old per-particle
         # _rotate() call re-computed 4 trig calls × 2000 particles/frame
@@ -1171,6 +1285,51 @@ class HudCanvas(QWidget):
 
         glow_boost = 1.0 + e * 0.8
         eb_dot = int(e * 2.99)
+
+        # ── Orbit rings: project once, split into behind / in front ────────
+        orbit_back: list[tuple] = []
+        orbit_front: list[tuple] = []
+        rings = self._orbit_rings
+        tail_step = 0.045 + e * 0.05
+        for o in self._orbit:
+            R, ci, si, cn, sn = rings[o["ring"]]
+            rr = R + o["rj"]
+            yl = o["yj"]
+            tw = 0.65 + 0.35 * _sin(t * 2.3 + o["tw"])
+            # head + two fading ghosts trailing behind along the ring
+            for k in range(3):
+                a = o["a"] - o["w"] * tail_step * k
+                xl = _cos(a) * rr
+                zl = _sin(a) * rr
+                y1 = yl * ci - zl * si
+                z1 = yl * si + zl * ci
+                x2 = xl * cn + z1 * sn
+                z2 = -xl * sn + z1 * cn
+                xx = x2 * cy_ + z2 * sy_
+                zz = -x2 * sy_ + z2 * cy_
+                yy = y1 * cx_ - zz * sx_
+                z = y1 * sx_ + zz * cx_
+                persp = 2.5 / (z + 2.5)
+                px = cx + xx * sphere_r * persp
+                py = cy - yy * sphere_r * persp
+                d3 = (z + 1.5) / 3.0
+                depth_fac = 0.25 if d3 < 0.25 else (1.0 if d3 > 1.0 else d3)
+                fade = (1.0, 0.45, 0.18)[k]
+                size = o["size"] * persp * (1.0 - 0.25 * k)
+                item = (px, py, size, depth_fac * tw * fade, o["cb"])
+                (orbit_back if z < 0 else orbit_front).append(item)
+
+        def _draw_orbit(items):
+            p.setCompositionMode(ADD)
+            for px, py, size, op, cb in items:
+                gs = self._get_tinted_glow(int(size * (2.0 + e * 0.8)) + 1, cb, eb_dot)
+                p.setOpacity(min(1.0, op * (1.0 + 0.4 * e)))
+                p.drawPixmap(int(px - gs.width() * 0.5), int(py - gs.height() * 0.5), gs)
+            p.setOpacity(1.0)
+            p.setCompositionMode(OVER)
+
+        if not self.muted:
+            _draw_orbit(orbit_back)
         for _z, px, py, psize, depth_fac, color_blend, use_glow, br in draw_list:
             de = depth_fac
             # per-particle brightness × depth falloff → richer tonal variation
@@ -1181,10 +1340,13 @@ class HudCanvas(QWidget):
             # glow particles: one tinted halo sprite (halo + core merged) —
             # a single blit instead of two, and the colour carries the warmth
             if use_glow and psize >= 1.5:
-                gs = self._get_tinted_glow(int(psize * (1.3 + e * 0.3)), cb, eb_dot)
-                p.setOpacity(de * (0.85 + e * 0.15) * bri)
+                # additive blit — overlapping halos stack into real bloom
+                gs = self._get_tinted_glow(int(psize * (1.8 + e * 0.6)), cb, eb_dot)
+                p.setCompositionMode(ADD)
+                p.setOpacity(min(1.0, de * (0.85 + e * 0.15) * bri))
                 p.drawPixmap(int(px - gs.width() * 0.5),
                              int(py - gs.height() * 0.5), gs)
+                p.setCompositionMode(OVER)
             else:
                 # cached soft-dot sprite instead of a per-particle AA ellipse —
                 # a pixmap blit is ~20x cheaper than drawEllipse + antialiasing
@@ -1206,6 +1368,31 @@ class HudCanvas(QWidget):
 
         p.setOpacity(1.0)
 
+        if not self.muted:
+            _draw_orbit(orbit_front)
+
+        # ── Halo dust: faint twinkling motes drifting outward ───────────────
+        p.setCompositionMode(ADD)
+        mote_boost = 0.55 + 0.45 * e
+        for m in self._motes:
+            life = m["life"]
+            # fade in over the first 15% of life, out over the rest
+            env = (1.0 - life) / 0.15 if life > 0.85 else life / 0.85
+            op = env * mote_boost * (0.5 + 0.5 * _sin(t * 3.1 + m["tw"]))
+            if op < 0.03:
+                continue
+            mx = cx + _cos(m["ang"]) * m["r"] * fw
+            my = cy + _sin(m["ang"]) * m["r"] * fw * 0.94
+            sb = max(1, int(m["size"]))
+            dkey = (sb, m["cb"], eb_dot)
+            spr = self._dot_cache.get(dkey)
+            if spr is None:
+                spr = self._make_dot_sprite(sb, m["cb"], eb_dot)
+                self._dot_cache[dkey] = spr
+            p.setOpacity(min(1.0, op))
+            p.drawPixmap(int(mx - spr.width() / 2), int(my - spr.height() / 2), spr)
+        p.setOpacity(1.0)
+
         # ── Burst particles ─────────────────────────────────────────────────
         for bp in self._burst_particles:
             bx, by, bz = self._rotate(bp["x"], bp["y"], bp["z"])
@@ -1220,8 +1407,10 @@ class HudCanvas(QWidget):
             bg = int((1.0 - col_blend * 0.314) * 255 * bdepth)
             bb = int((0.533 + col_blend * 0.467) * 255 * bdepth)
 
-            sprite = self._get_glow_sprite(int(bsize * 2.5))
-            p.setOpacity(bp["life"] * 0.7)
+            sprite = self._get_tinted_glow(int(bsize * 3.0) + 1,
+                                           int(col_blend * 7.99), eb_dot)
+            p.setCompositionMode(ADD)
+            p.setOpacity(min(1.0, bp["life"] * 0.9))
             p.drawPixmap(int(bpx - sprite.width() / 2),
                          int(bpy - sprite.height() / 2), sprite)
             p.setOpacity(1.0)
@@ -1235,6 +1424,7 @@ class HudCanvas(QWidget):
             ))
             core_sz_b = max(0.5, bsize * 0.5)
             p.drawEllipse(QPointF(bpx, bpy), core_sz_b, core_sz_b)
+            p.setCompositionMode(OVER)
 
         # ── Status capsule ──────────────────────────────────────────────────
         self._paint_status(p, cx, cy, fw, e)
