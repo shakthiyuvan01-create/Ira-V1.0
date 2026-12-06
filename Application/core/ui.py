@@ -26,7 +26,7 @@ from PyQt6.QtWidgets import (
     QApplication, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
     QLabel, QLineEdit, QMainWindow, QPushButton, QScrollArea, QSizePolicy,
     QMessageBox, QStackedWidget, QTextEdit, QVBoxLayout, QWidget, QProgressBar,
-    QGraphicsDropShadowEffect,
+    QGraphicsDropShadowEffect, QColorDialog,
 )
 from PyQt6.QtSvg import QSvgRenderer
 from PyQt6.QtWebEngineWidgets import QWebEngineView
@@ -57,6 +57,30 @@ _OS = platform.system()  # "Windows" | "Darwin" | "Linux"
 #  Design tokens — premium dark glass (Apple / OpenAI / Microsoft / Linear)
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _hex_rgb(h: str) -> tuple[int, int, int]:
+    h = h.lstrip("#")
+    return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+
+
+def _shade(h: str, k: float) -> str:
+    """Darken a #RRGGBB colour by factor k (0..1)."""
+    return "#%02X%02X%02X" % tuple(max(0, min(255, int(v * k))) for v in _hex_rgb(h))
+
+
+def _load_theme() -> dict:
+    """Appearance/performance prefs saved from Settings (defaults on any error)."""
+    defaults = {"accent": "#00AFFF", "accent2": "#00FF88", "ambient_glow": True,
+                "hud_quality": "balanced", "hud_fps": "balanced"}
+    try:
+        from core.settings_store import load_ui_prefs
+        return {**defaults, **load_ui_prefs()}
+    except Exception:
+        return defaults
+
+
+_THEME = _load_theme()
+
+
 class C:
     """Premium palette — two accents (blue / green) + grayscale glass tones."""
 
@@ -66,9 +90,13 @@ class C:
     PANEL     = "#14181F"   # panel fill
     PANEL2    = "#0C0E11"   # deeper glass base
 
-    # Accents (the only two)
-    BLUE      = "#00AFFF"
-    GREEN     = "#00FF88"
+    # Accents (the only two) — user-selectable in Settings › Appearance
+    BLUE      = _THEME["accent"]
+    GREEN     = _THEME["accent2"]
+    BLUE_T    = _hex_rgb(BLUE)                       # (r, g, b)
+    GREEN_T   = _hex_rgb(GREEN)
+    BLUE_RGB  = ", ".join(map(str, BLUE_T))          # "r, g, b" for rgba() in QSS
+    GREEN_RGB = ", ".join(map(str, GREEN_T))
 
     # Text hierarchy
     TEXT      = "#FFFFFF"
@@ -82,20 +110,20 @@ class C:
     BORDER    = "rgba(255, 255, 255, 0.06)"
 
     # Status
-    SUCCESS   = "#00FF88"
+    SUCCESS   = GREEN
     WARN      = "#E0A13C"
     ERROR     = "#E05555"
 
     # Chat
-    CHAT_AI   = "#00AFFF"
+    CHAT_AI   = BLUE
     CHAT_USER = "#EAF0F6"
 
     # Legacy compatibility aliases
     PRI       = BLUE
-    PRI_DIM   = "#0088BB"
-    PRI_GHO   = "#001728"
+    PRI_DIM   = _shade(BLUE, 0.73)
+    PRI_GHO   = _shade(BLUE, 0.09)
     SEC       = GREEN
-    SEC_DIM   = "#00AA66"
+    SEC_DIM   = _shade(GREEN, 0.67)
     WARN_     = WARN
     ERROR_    = ERROR
     MUTED_C   = ERROR
@@ -107,6 +135,18 @@ class C:
     BORDER_G  = GREEN
     RED       = ERROR
     GLOW      = BLUE
+
+
+def _orb_tint(blend: float, eb: int) -> tuple[int, int, int]:
+    """Orb particle colour: secondary accent -> primary accent by ``blend``,
+    lifted on red with energy bucket ``eb`` (matches the original blue/green
+    orb exactly with the default accents)."""
+    (r2, g2, b2), (r1, g1, b1) = C.GREEN_T, C.BLUE_T
+    r = r2 + (r1 - r2) * blend
+    g = g2 + (g1 - g2) * blend
+    b = b2 + (b1 - b2) * blend
+    lift = 40 + int((eb + 0.5) / 3.0 * 60)
+    return min(255, int(r) + lift), max(0, min(255, int(g))), max(0, min(255, int(b)))
 
 
 def qcol(h: str, a: int = 255) -> QColor:
@@ -320,6 +360,11 @@ _ICON_SVG: dict[str, str] = {
     "newspaper":   '<path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/>'
                    '<path d="M18 14h-8"/><path d="M15 18h-5"/>'
                    '<path d="M10 6h8v4h-8V6Z"/>',
+    "palette":     '<circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/>'
+                   '<circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/>'
+                   '<circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/>'
+                   '<circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/>'
+                   '<path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.13a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.56-2.5 5.56-5.55C21.97 6.01 17.46 2 12 2z"/>',
     "pen":         '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
     "pie":         '<path d="M21.21 15.89A10 10 0 1 1 8 2.83"/>'
                    '<path d="M22 12A10 10 0 0 0 12 2v10z"/>',
@@ -497,20 +542,31 @@ class _AmbientGlow(QWidget):
         self._debounce.setInterval(60)
         self._debounce.timeout.connect(self._rebuild)
 
+    enabled = bool(_THEME.get("ambient_glow", True))
+
+    def set_enabled(self, on: bool):
+        """Settings › Performance: turn the coloured background light on/off."""
+        _AmbientGlow.enabled = bool(on)
+        self._rebuild()
+        self.update()
+
     def _rebuild(self):
         W, H = self.width(), self.height()
         if W <= 1 or H <= 1:
             return
         pm = QPixmap(W, H)
         pm.fill(QColor("#050505"))   # central background — ambient sits on top
+        if not _AmbientGlow.enabled:
+            self._bg_cache = pm
+            return
         p = QPainter(pm)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
 
         # Blue ambient light from the left
         blue = _radial(0, H * 0.45, max(W * 0.62, 1), [
-            (0.0, QColor(0, 175, 255, 18)),
-            (0.45, QColor(0, 175, 255, 7)),
-            (1.0, QColor(0, 175, 255, 0)),
+            (0.0, QColor(*C.BLUE_T, 18)),
+            (0.45, QColor(*C.BLUE_T, 7)),
+            (1.0, QColor(*C.BLUE_T, 0)),
         ])
         p.setBrush(QBrush(blue))
         p.setPen(Qt.PenStyle.NoPen)
@@ -518,9 +574,9 @@ class _AmbientGlow(QWidget):
 
         # Green ambient light from the right
         green = _radial(W, H * 0.45, max(W * 0.62, 1), [
-            (0.0, QColor(0, 255, 136, 15)),
-            (0.45, QColor(0, 255, 136, 6)),
-            (1.0, QColor(0, 255, 136, 0)),
+            (0.0, QColor(*C.GREEN_T, 15)),
+            (0.45, QColor(*C.GREEN_T, 6)),
+            (1.0, QColor(*C.GREEN_T, 0)),
         ])
         p.setBrush(QBrush(green))
         p.drawRect(self.rect())
@@ -758,7 +814,10 @@ _metrics = _SysMetrics()
 # ─────────────────────────────────────────────────────────────────────────────
 
 class HudCanvas(QWidget):
-    _NUM_PARTICLES = 600
+    _PARTICLES_BY_QUALITY = {"low": 260, "balanced": 600, "high": 1000}
+    _INTERVALS_BY_FPS = {"saver": (100, 50), "balanced": (66, 33), "smooth": (33, 16)}
+    _NUM_PARTICLES = _PARTICLES_BY_QUALITY.get(_THEME.get("hud_quality"), 600)
+    _IDLE_MS, _ACTIVE_MS = _INTERVALS_BY_FPS.get(_THEME.get("hud_fps"), (66, 33))
     _SPEC_N = 44
 
     def __init__(self, face_path: str, parent=None):
@@ -799,7 +858,17 @@ class HudCanvas(QWidget):
         self._idle_mode = True
         self._tmr = QTimer(self)
         self._tmr.timeout.connect(self._step)
-        self._tmr.start(66)
+        self._tmr.start(HudCanvas._IDLE_MS)
+
+    def apply_performance(self, quality: str, fps: str) -> None:
+        """Settings › Performance: change particle count and frame rate live."""
+        count = HudCanvas._PARTICLES_BY_QUALITY.get(quality, HudCanvas._NUM_PARTICLES)
+        HudCanvas._IDLE_MS, HudCanvas._ACTIVE_MS = HudCanvas._INTERVALS_BY_FPS.get(
+            fps, (HudCanvas._IDLE_MS, HudCanvas._ACTIVE_MS))
+        if count != len(self._particles):
+            HudCanvas._NUM_PARTICLES = count
+            self._particles = self._init_particles(count)
+        self._tmr.setInterval(HudCanvas._IDLE_MS if self._idle_mode else HudCanvas._ACTIVE_MS)
 
     def set_mic_level(self, level: float) -> None:
         self.mic_level = max(0.0, min(1.0, float(level)))
@@ -904,9 +973,7 @@ class HudCanvas(QWidget):
             q = QPainter(pm)
             q.setRenderHint(QPainter.RenderHint.Antialiasing)
             blend = cb / 7.0
-            g_ = int((1.0 - blend * 0.314) * 255)
-            b_ = int((0.533 + blend * 0.467) * 255)
-            r_ = min(255, 40 + int((eb + 0.5) / 3.0 * 60))
+            r_, g_, b_ = _orb_tint(blend, eb)
             c = QColor(r_, g_, b_)
             hi = QColor(min(255, r_ + 70), min(255, g_ + 70), min(255, b_ + 70))
             g = QRadialGradient(d / 2, d / 2, key[0])
@@ -937,22 +1004,22 @@ class HudCanvas(QWidget):
         gi = 12 + int(eq * 16)
         q.setBrush(QBrush(_radial(cx, cy, glow_r, [
             (0.0,  QColor(120, 220, 255, gi)),
-            (0.35, QColor(0, 175, 255, max(0, gi - 5))),
-            (0.75, QColor(0, 255, 136, max(0, gi - 12))),
-            (1.0,  QColor(0, 255, 136, 0)),
+            (0.35, QColor(*C.BLUE_T, max(0, gi - 5))),
+            (0.75, QColor(*C.GREEN_T, max(0, gi - 12))),
+            (1.0,  QColor(*C.GREEN_T, 0)),
         ])))
         q.setPen(Qt.PenStyle.NoPen)
         q.drawEllipse(QPointF(cx, cy), glow_r, glow_r)
 
         side_r = fw * 0.5
         q.setBrush(QBrush(_radial(cx - fw * 0.24, cy + fw * 0.10, side_r, [
-            (0.0, QColor(0, 175, 255, 8 + int(eq * 6))),
-            (1.0, QColor(0, 175, 255, 0)),
+            (0.0, QColor(*C.BLUE_T, 8 + int(eq * 6))),
+            (1.0, QColor(*C.BLUE_T, 0)),
         ])))
         q.drawEllipse(QPointF(cx, cy), side_r, side_r)
         q.setBrush(QBrush(_radial(cx + fw * 0.24, cy + fw * 0.10, side_r, [
-            (0.0, QColor(0, 255, 136, 7 + int(eq * 6))),
-            (1.0, QColor(0, 255, 136, 0)),
+            (0.0, QColor(*C.GREEN_T, 7 + int(eq * 6))),
+            (1.0, QColor(*C.GREEN_T, 0)),
         ])))
         q.drawEllipse(QPointF(cx, cy), side_r, side_r)
         q.end()
@@ -967,9 +1034,7 @@ class HudCanvas(QWidget):
         q = QPainter(pm)
         q.setRenderHint(QPainter.RenderHint.Antialiasing)
         blend = cb / 7.0
-        g_ = int((1.0 - blend * 0.314) * 255)
-        b_ = int((0.533 + blend * 0.467) * 255)
-        r_ = min(255, 40 + int((eb + 0.5) / 3.0 * 60))
+        r_, g_, b_ = _orb_tint(blend, eb)
         c = QColor(r_, g_, b_)
         hi = QColor(min(255, r_ + 70), min(255, g_ + 70), min(255, b_ + 70))
         grad = QRadialGradient(d / 2, d / 2, sb + 1)
@@ -1014,7 +1079,7 @@ class HudCanvas(QWidget):
             self._idle_mode = should_be_idle
             # Keep the orb responsive while leaving more UI-thread time for
             # input, audio state changes, and the rest of the dashboard.
-            self._tmr.setInterval(66 if should_be_idle else 33)
+            self._tmr.setInterval(HudCanvas._IDLE_MS if should_be_idle else HudCanvas._ACTIVE_MS)
 
         # Advance only this center HUD's animation clock: slow while idle,
         # close to real time while IRA speaks, and faster still while the user
@@ -1605,11 +1670,11 @@ class LogWidget(QTextEdit):
             text_c    = "#EAF0F6"
             align     = Qt.AlignmentFlag.AlignRight
         elif self._tag == "ai":
-            bg_col    = QColor(0, 175, 255, 18)       # ≈ rgba(0,175,255,0.07)
+            bg_col    = QColor(*C.BLUE_T, 18)       # ≈ rgba(0,175,255,0.07)
             text_c    = "#B9DCFF"
             align     = Qt.AlignmentFlag.AlignLeft
         else:
-            c_map = {"file": "#00AFFF", "err": "#E05555", "sys": "#8A8F96"}
+            c_map = {"file": C.BLUE, "err": "#E05555", "sys": "#8A8F96"}
             cc = c_map.get(self._tag, "#8A8F96")
             clean = self._escape(self._text)
             html = (f'<div style="color:{cc};font-size:8px;padding:2px 10px;'
@@ -2116,7 +2181,7 @@ class SetupOverlay(QWidget):
                 border-radius: 12px;
                 padding: 4px 14px;
             }}
-            QLineEdit:focus {{ border: 1px solid rgba(0, 175, 255, 0.45); }}
+            QLineEdit:focus {{ border: 1px solid rgba({C.BLUE_RGB}, 0.45); }}
         """)
         layout.addWidget(self._key_input)
         layout.addSpacing(12)
@@ -2151,15 +2216,15 @@ class SetupOverlay(QWidget):
         init_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         init_btn.setStyleSheet(f"""
             QPushButton {{
-                background: rgba(0, 175, 255, 0.07);
+                background: rgba({C.BLUE_RGB}, 0.07);
                 color: {C.PRI};
-                border: 1px solid rgba(0, 175, 255, 0.16);
+                border: 1px solid rgba({C.BLUE_RGB}, 0.16);
                 border-radius: 12px;
                 letter-spacing: 0.6px;
             }}
             QPushButton:hover {{
-                background: rgba(0, 175, 255, 0.11);
-                border: 1px solid rgba(0, 175, 255, 0.30);
+                background: rgba({C.BLUE_RGB}, 0.11);
+                border: 1px solid rgba({C.BLUE_RGB}, 0.30);
             }}
         """)
         init_btn.clicked.connect(self._submit)
@@ -2167,9 +2232,9 @@ class SetupOverlay(QWidget):
 
     def _sel(self, key: str):
         self._sel_os = key
-        pal = {"windows":(C.PRI,"rgba(0,175,255,0.15)"),
-               "mac":(C.SEC,"rgba(0,255,136,0.15)"),
-               "linux":(C.SEC,"rgba(0,255,136,0.15)")}
+        pal = {"windows":(C.PRI,f"rgba({C.BLUE_RGB},0.15)"),
+               "mac":(C.SEC,f"rgba({C.GREEN_RGB},0.15)"),
+               "linux":(C.SEC,f"rgba({C.GREEN_RGB},0.15)")}
         for k, btn in self._os_btns.items():
             if k == key:
                 fg, bg = pal[k]
@@ -2187,7 +2252,7 @@ class SetupOverlay(QWidget):
                         border: 1px solid rgba(255, 255, 255, 0.06);
                         border-radius: 9px;
                     }}
-                    QPushButton:hover {{ color: {C.TEXT_MED}; border: 1px solid rgba(0, 175, 255, 0.2); }}
+                    QPushButton:hover {{ color: {C.TEXT_MED}; border: 1px solid rgba({C.BLUE_RGB}, 0.2); }}
                 """)
 
     def _submit(self):
@@ -2281,7 +2346,7 @@ class RemoteKeyOverlay(QWidget):
         self._key_lbl.setStyleSheet(f"""
             color: {C.PRI};
             background: rgba(16, 18, 20, 0.5);
-            border: 1px solid rgba(0, 175, 255, 0.14);
+            border: 1px solid rgba({C.BLUE_RGB}, 0.14);
             border-radius: 14px;
             padding: 6px 4px;
         """)
@@ -2308,8 +2373,8 @@ class RemoteKeyOverlay(QWidget):
                 letter-spacing: 0.6px;
             }}
             QPushButton:hover {{
-                background: rgba(0, 175, 255, 0.07);
-                border: 1px solid rgba(0, 175, 255, 0.18);
+                background: rgba({C.BLUE_RGB}, 0.07);
+                border: 1px solid rgba({C.BLUE_RGB}, 0.18);
             }}
         """)
         new_btn.clicked.connect(self._refresh_key)
@@ -2324,7 +2389,7 @@ class RemoteKeyOverlay(QWidget):
                 background: transparent; color: {C.TEXT_MED};
                 border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 9px;
             }}
-            QPushButton:hover {{ color: {C.TEXT}; border: 1px solid rgba(0, 175, 255, 0.14); }}
+            QPushButton:hover {{ color: {C.TEXT}; border: 1px solid rgba({C.BLUE_RGB}, 0.14); }}
         """)
         close_btn.clicked.connect(self._do_close)
         btn_row.addWidget(close_btn)
@@ -2386,8 +2451,8 @@ class RemoteKeyOverlay(QWidget):
         self._key_lbl.setText("CONNECTED")
         self._key_lbl.setStyleSheet(f"""
             color: {C.GREEN};
-            background: rgba(0, 255, 136, 0.08);
-            border: 1px solid rgba(0, 255, 136, 0.40);
+            background: rgba({C.GREEN_RGB}, 0.08);
+            border: 1px solid rgba({C.GREEN_RGB}, 0.40);
             border-radius: 9px;
             padding: 6px 4px;
             letter-spacing: 4px;
@@ -2417,7 +2482,7 @@ class RemoteKeyOverlay(QWidget):
                 self._key_lbl.setStyleSheet(f"""
                     color: {C.ACC};
                     background: rgba(16, 18, 20, 0.5);
-                    border: 1px solid rgba(0, 175, 255, 0.16);
+                    border: 1px solid rgba({C.BLUE_RGB}, 0.16);
                     border-radius: 14px;
                     padding: 6px 4px;
                 """)
@@ -2764,14 +2829,48 @@ class ClipboardPanel(QWidget):
 
 
 class SettingsOverlay(QWidget):
-    """Modal settings dialog: AI providers, user profile, rules, remote control."""
+    """Modal settings dialog — the one place for IRA's configuration:
+    Gemini, xKiro, appearance, performance, profile, rules, audio, remote."""
     closed = pyqtSignal()
     remoteRequested = pyqtSignal()
+    _testDone = pyqtSignal(str, bool, str)       # (which, ok, message) from worker threads
+    _modelsDone = pyqtSignal(str, list, str)     # (which, models, error)
     autostart_check = None      # callable: () -> bool (set by MainWindow)
     autostart_requested = None  # callable: () -> bool
     reset_onboarding_requested = None  # callable: () -> None
+    performance_changed = None  # callable: (quality, fps, ambient_glow) -> None
 
-    _OW, _OH = 800, 566
+    _OW, _OH = 820, 600
+
+    _GEMINI_MODELS = [
+        "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro",
+    ]
+    _XKIRO_DEFAULT_MODEL = "cohere/command-a"
+    _MAX_BACKUP_KEYS = 4
+
+    # (label, hex) swatches offered for each accent
+    _ACCENT_PRESETS = [
+        ("Cyan", "#00AFFF"), ("Violet", "#8B5CF6"), ("Magenta", "#E040FB"),
+        ("Amber", "#FFB300"), ("Coral", "#FF5A5F"), ("Ice", "#9AD8FF"),
+    ]
+    _ACCENT2_PRESETS = [
+        ("Mint", "#00FF88"), ("Teal", "#14E0C8"), ("Lime", "#B6FF3B"),
+        ("Gold", "#FFD54A"), ("Rose", "#FF7AB6"), ("Sky", "#4FC3F7"),
+    ]
+    _QUALITY = [("low", "Low — 260 particles (lightest)"),
+                ("balanced", "Balanced — 600 particles"),
+                ("high", "High — 1000 particles")]
+    _FPS = [("saver", "Battery saver — 10 / 20 fps"),
+            ("balanced", "Balanced — 15 / 30 fps"),
+            ("smooth", "Smooth — 30 / 60 fps")]
+    _ENGINES = [("gemini", "Gemini voice — most natural (cloud)"),
+                ("kokoro", "Kokoro — local, starts fastest"),
+                ("edgetts", "Edge voice — online, free")]
+    _VOICE_WAIT = [(1.5, "1.5 s — switch to local voice sooner"),
+                   (2.5, "2.5 s — balanced"),
+                   (4.0, "4 s — wait longer for Gemini voice")]
+    _MODES = [("cloud", "Cloud first — Gemini, then xKiro, then local"),
+              ("local", "Local first — Ollama, then cloud")]
 
     _INPUT_QSS = f"""
         QLineEdit {{
@@ -2780,9 +2879,9 @@ class SettingsOverlay(QWidget):
             border: 1px solid rgba(255, 255, 255, 0.08);
             border-radius: 10px;
             padding: 0 12px;
-            selection-background-color: rgba(0, 175, 255, 0.35);
+            selection-background-color: rgba({C.BLUE_RGB}, 0.35);
         }}
-        QLineEdit:focus {{ border: 1px solid rgba(0, 175, 255, 0.45); }}
+        QLineEdit:focus {{ border: 1px solid rgba({C.BLUE_RGB}, 0.45); }}
     """
 
     _TEXT_QSS = f"""
@@ -2792,9 +2891,9 @@ class SettingsOverlay(QWidget):
             border: 1px solid rgba(255, 255, 255, 0.08);
             border-radius: 10px;
             padding: 7px 11px;
-            selection-background-color: rgba(0, 175, 255, 0.35);
+            selection-background-color: rgba({C.BLUE_RGB}, 0.35);
         }}
-        QTextEdit:focus {{ border: 1px solid rgba(0, 175, 255, 0.45); }}
+        QTextEdit:focus {{ border: 1px solid rgba({C.BLUE_RGB}, 0.45); }}
     """
 
     _COMBO_QSS = f"""
@@ -2805,7 +2904,7 @@ class SettingsOverlay(QWidget):
             border-radius: 10px;
             padding: 0 12px;
         }}
-        QComboBox:focus {{ border: 1px solid rgba(0, 175, 255, 0.45); }}
+        QComboBox:focus {{ border: 1px solid rgba({C.BLUE_RGB}, 0.45); }}
         QComboBox::drop-down {{ border: none; width: 28px; }}
         QComboBox::down-arrow {{
             image: none;
@@ -2819,7 +2918,7 @@ class SettingsOverlay(QWidget):
             color: {C.TEXT};
             border: 1px solid rgba(255, 255, 255, 0.10);
             border-radius: 10px;
-            selection-background-color: rgba(0, 175, 255, 0.18);
+            selection-background-color: rgba({C.BLUE_RGB}, 0.18);
             selection-color: {C.WHITE};
             outline: none;
         }}
@@ -2851,6 +2950,8 @@ class SettingsOverlay(QWidget):
         root.addLayout(self._build_footer())
 
         QShortcut(QKeySequence("Escape"), self, activated=self._do_close)
+        self._testDone.connect(self._on_test_done)
+        self._modelsDone.connect(self._on_models_done)
 
     # ── construction ─────────────────────────────────────────────────────
 
@@ -2864,7 +2965,7 @@ class SettingsOverlay(QWidget):
         chip.setFixedSize(32, 32)
         chip.setPixmap(icon_pm("settings", C.PRI, 17))
         chip.setStyleSheet(
-            "background: rgba(0, 175, 255, 0.10); border: 1px solid rgba(0, 175, 255, 0.22);"
+            f"background: rgba({C.BLUE_RGB}, 0.10); border: 1px solid rgba({C.BLUE_RGB}, 0.22);"
             " border-radius: 10px;"
         )
         chip.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -2875,7 +2976,7 @@ class SettingsOverlay(QWidget):
         t.setFont(_font(13, QFont.Weight.Bold))
         t.setStyleSheet(f"color: {C.TEXT}; background: transparent; letter-spacing: 1.2px;")
         col.addWidget(t)
-        s = QLabel("Configure IRA — providers, profile & preferences")
+        s = QLabel("Configure IRA — AI keys, models, colours, performance & profile")
         s.setFont(_font(8))
         s.setStyleSheet(f"color: {C.MUTED}; background: transparent;")
         col.addWidget(s)
@@ -2898,12 +2999,16 @@ class SettingsOverlay(QWidget):
         nav.setContentsMargins(4, 6, 14, 6)
         nav.setSpacing(4)
         self._nav_buttons = []
-        for icon, label in [("server", "Providers"),
+        for icon, label in [("sparkles", "Gemini"),
+                            ("bot", "xKiro"),
+                            ("palette", "Appearance"),
+                            ("gauge", "Performance"),
                             ("user", "Profile"),
                             ("shield", "Rules"),
                             ("volume-2", "Audio"),
                             ("smartphone", "Remote")]:
             btn = _NavButton(icon, label)
+            btn.setFixedWidth(150)
             btn.clicked.connect(lambda _, b=btn: self._switch(b))
             nav.addWidget(btn)
             self._nav_buttons.append(btn)
@@ -2917,7 +3022,10 @@ class SettingsOverlay(QWidget):
         self._stack = QStackedWidget()
         self._stack.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self._stack.setStyleSheet("QStackedWidget { background: transparent; }")
-        self._build_provider_page()
+        self._build_gemini_page()
+        self._build_xkiro_page()
+        self._build_appearance_page()
+        self._build_performance_page()
         self._build_profile_page()
         self._build_rules_page()
         self._build_audio_page()
@@ -2948,7 +3056,7 @@ class SettingsOverlay(QWidget):
                 border: 1px solid rgba(255, 255, 255, 0.07); border-radius: 9px;
                 letter-spacing: 0.6px; padding: 0 16px;
             }}
-            QPushButton:hover {{ color: {C.TEXT}; border: 1px solid rgba(0, 175, 255, 0.16); }}
+            QPushButton:hover {{ color: {C.TEXT}; border: 1px solid rgba({C.BLUE_RGB}, 0.16); }}
         """)
         discard.clicked.connect(self._do_close)
         f.addWidget(discard)
@@ -2959,14 +3067,14 @@ class SettingsOverlay(QWidget):
         save.setCursor(Qt.CursorShape.PointingHandCursor)
         save.setStyleSheet(f"""
             QPushButton {{
-                background: rgba(0, 175, 255, 0.10);
+                background: rgba({C.BLUE_RGB}, 0.10);
                 color: {C.PRI};
-                border: 1px solid rgba(0, 175, 255, 0.22); border-radius: 9px;
+                border: 1px solid rgba({C.BLUE_RGB}, 0.22); border-radius: 9px;
                 letter-spacing: 0.6px; padding: 0 18px;
             }}
             QPushButton:hover {{
-                background: rgba(0, 175, 255, 0.16);
-                border: 1px solid rgba(0, 175, 255, 0.40);
+                background: rgba({C.BLUE_RGB}, 0.16);
+                border: 1px solid rgba({C.BLUE_RGB}, 0.40);
             }}
         """)
         save.clicked.connect(self._save)
@@ -2999,8 +3107,7 @@ class SettingsOverlay(QWidget):
             s.setWordWrap(True)
             s.setStyleSheet(f"color: {C.MUTED}; background: transparent;")
             col.addWidget(s)
-        hdr.addLayout(col)
-        hdr.addStretch(1)
+        hdr.addLayout(col, 1)
         lay.addLayout(hdr)
         return box, lay
 
@@ -3045,7 +3152,16 @@ class SettingsOverlay(QWidget):
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         scroll.viewport().setAutoFillBackground(False)
-        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        scroll.setStyleSheet(f"""
+            QScrollArea {{ background: transparent; border: none; }}
+            QScrollBar:vertical {{ background: transparent; width: 8px; margin: 4px 0; }}
+            QScrollBar::handle:vertical {{
+                background: rgba({C.BLUE_RGB}, 0.22); border-radius: 4px; min-height: 24px;
+            }}
+            QScrollBar::handle:vertical:hover {{ background: rgba({C.BLUE_RGB}, 0.40); }}
+            QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; }}
+            QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
+        """)
 
         body = QWidget()
         body.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -3071,21 +3187,407 @@ class SettingsOverlay(QWidget):
 
     # ── pages ─────────────────────────────────────────────────────────────
 
-    def _build_provider_page(self):
+    # small styled buttons shared by the new pages
+    def _ghost_btn(self, text: str, width: int = 0) -> QPushButton:
+        b = QPushButton(text)
+        b.setFixedHeight(34)
+        if width:
+            b.setFixedWidth(width)
+        b.setFont(_font(7, QFont.Weight.DemiBold))
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        b.setStyleSheet(f"""
+            QPushButton {{
+                background: rgba({C.BLUE_RGB}, 0.08); color: {C.PRI};
+                border: 1px solid rgba({C.BLUE_RGB}, 0.22); border-radius: 10px;
+                letter-spacing: 0.6px; padding: 0 12px;
+            }}
+            QPushButton:hover {{
+                background: rgba({C.BLUE_RGB}, 0.16);
+                border: 1px solid rgba({C.BLUE_RGB}, 0.42);
+            }}
+            QPushButton:disabled {{ color: {C.TEXT_DIM}; border-color: rgba(255,255,255,0.06); }}
+        """)
+        return b
+
+    def _note(self, text: str = "") -> QLabel:
+        lb = QLabel(text)
+        lb.setFont(_font(8))
+        lb.setWordWrap(True)
+        lb.setStyleSheet(f"color: {C.MUTED}; background: transparent;")
+        return lb
+
+    def _set_note(self, lb: QLabel, ok: bool | None, text: str):
+        col = C.MUTED if ok is None else (C.GREEN if ok else C.ERROR)
+        lb.setText(text)
+        lb.setStyleSheet(f"color: {col}; background: transparent;")
+
+    def _choice(self, options, current) -> QComboBox:
+        """Non-editable combo over (value, label) pairs; value in itemData."""
+        cb = QComboBox()
+        cb.setFont(_font(10))
+        cb.setFixedHeight(34)
+        cb.setStyleSheet(self._COMBO_QSS)
+        for value, label in options:
+            cb.addItem(label, value)
+        self._select_data(cb, current)
+        return cb
+
+    @staticmethod
+    def _select_data(cb: QComboBox, value):
+        for i in range(cb.count()):
+            d = cb.itemData(i)
+            if d == value or (isinstance(d, float) and isinstance(value, (int, float))
+                              and abs(d - float(value)) < 1e-6):
+                cb.setCurrentIndex(i)
+                return
+        if value not in (None, ""):
+            cb.addItem(f"{value} (current)", value)
+            cb.setCurrentIndex(cb.count() - 1)
+
+    def _row(self, *widgets, stretch_first=True) -> QHBoxLayout:
+        r = QHBoxLayout(); r.setSpacing(8)
+        for i, w in enumerate(widgets):
+            r.addWidget(w, 1 if (i == 0 and stretch_first) else 0)
+        return r
+
+    # ── Gemini ────────────────────────────────────────────────────────────
+
+    def _build_gemini_page(self):
         scroll, lay = self._page()
         self._stack.addWidget(scroll)
-        lay.addLayout(self._page_title("AI PROVIDERS", "Keys are stored locally. Changes apply immediately."))
+        lay.addLayout(self._page_title(
+            "GEMINI",
+            "Powers live voice, transcription and IRA's main brain. Keys stay on this PC."))
 
-        box, bl = self._make_field("sparkles", "GEMINI", "Live voice + text fallback")
-        self._gem_key = self._secret()
-        self._gem_key.setPlaceholderText("AIza…")
-        self._gem_model = self._line()
-        self._gem_model.setPlaceholderText("gemini-2.5-flash")
-        bl.addWidget(self._gem_key)
-        bl.addWidget(self._gem_model)
+        box, bl = self._make_field("key", "API KEY", "From Google AI Studio — starts with 'AIza'")
+        self._gem_key = self._secret(placeholder="AIza…")
+        self._gem_test = self._ghost_btn("TEST KEY", 104)
+        self._gem_test.clicked.connect(self._test_gemini)
+        bl.addLayout(self._row(self._gem_key, self._gem_test))
+        self._gem_note = self._note()
+        bl.addWidget(self._gem_note)
         lay.addWidget(box)
 
+        box, bl = self._make_field("chip", "MODEL",
+                                   "Used for typed chat and tool calls. Pick one, or type any model id.")
+        self._gem_model = self._combo(items=self._GEMINI_MODELS, editable=True)
+        self._gem_model.lineEdit().setPlaceholderText("gemini-2.5-flash")
+        self._gem_fetch = self._ghost_btn("LIST MODELS", 104)
+        self._gem_fetch.setToolTip("Ask Google which models this key can use")
+        self._gem_fetch.clicked.connect(self._fetch_gemini_models)
+        bl.addLayout(self._row(self._gem_model, self._gem_fetch))
+        lay.addWidget(box)
+
+        box, bl = self._make_field(
+            "shield", "BACKUP KEYS",
+            "When the main key runs out of quota, IRA switches to the next backup key "
+            "automatically instead of pausing Gemini.")
+        self._backup_wrap = QVBoxLayout(); self._backup_wrap.setSpacing(6)
+        bl.addLayout(self._backup_wrap)
+        self._backup_rows: list[tuple[QWidget, _SecretEdit]] = []
+        self._backup_add = self._ghost_btn("+ ADD BACKUP KEY")
+        self._backup_add.clicked.connect(lambda: self._add_backup_row(""))
+        add_row = QHBoxLayout(); add_row.addWidget(self._backup_add); add_row.addStretch(1)
+        bl.addLayout(add_row)
+        self._backup_note = self._note()
+        bl.addWidget(self._backup_note)
+        lay.addWidget(box)
         lay.addStretch(1)
+
+    def _add_backup_row(self, value: str):
+        if len(self._backup_rows) >= self._MAX_BACKUP_KEYS:
+            return
+        row = QWidget(); row.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        h = QHBoxLayout(row); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(8)
+        ed = self._secret(value, f"Backup key {len(self._backup_rows) + 1}")
+        test = self._ghost_btn("TEST", 64)
+        rm = _IconButton("", "x", color=C.TEXT_DIM, fixed_h=34, square=True)
+        rm.setToolTip("Remove this backup key")
+        h.addWidget(ed, 1); h.addWidget(test); h.addWidget(rm)
+        entry = (row, ed)
+        test.clicked.connect(lambda: self._test_backup(ed, test))
+        rm.clicked.connect(lambda: self._remove_backup_row(entry))
+        self._backup_rows.append(entry)
+        self._backup_wrap.addWidget(row)
+        self._backup_add.setEnabled(len(self._backup_rows) < self._MAX_BACKUP_KEYS)
+
+    def _test_backup(self, ed: QLineEdit, button: QPushButton):
+        from core.settings_store import test_gemini_key
+        key = ed.text()
+        self._run_test("backup", lambda: test_gemini_key(key, ""), button)
+
+    def _remove_backup_row(self, entry):
+        if entry in self._backup_rows:
+            self._backup_rows.remove(entry)
+            entry[0].setParent(None)
+            entry[0].deleteLater()
+        self._backup_add.setEnabled(True)
+
+    # ── xKiro ─────────────────────────────────────────────────────────────
+
+    def _build_xkiro_page(self):
+        scroll, lay = self._page()
+        self._stack.addWidget(scroll)
+        lay.addLayout(self._page_title(
+            "XKIRO",
+            "Cloud fallback brain — answers with tools when Gemini is busy or out of quota."))
+
+        box, bl = self._make_field("key", "API KEY", "From your xKiro account (xkiro.com)")
+        self._xk_key = self._secret(placeholder="xk-…")
+        self._xk_test = self._ghost_btn("TEST KEY", 104)
+        self._xk_test.clicked.connect(self._test_xkiro)
+        bl.addLayout(self._row(self._xk_key, self._xk_test))
+        self._xk_note = self._note()
+        bl.addWidget(self._xk_note)
+        lay.addWidget(box)
+
+        box, bl = self._make_field("chip", "MODEL",
+                                   "Must be a tool-capable model id like 'cohere/command-a'.")
+        self._xk_model = self._combo(items=[self._XKIRO_DEFAULT_MODEL], editable=True)
+        self._xk_model.lineEdit().setPlaceholderText(self._XKIRO_DEFAULT_MODEL)
+        self._xk_fetch = self._ghost_btn("LIST MODELS", 104)
+        self._xk_fetch.clicked.connect(self._fetch_xkiro_models)
+        bl.addLayout(self._row(self._xk_model, self._xk_fetch))
+        lay.addWidget(box)
+        lay.addStretch(1)
+
+    # ── Appearance ────────────────────────────────────────────────────────
+
+    def _build_appearance_page(self):
+        scroll, lay = self._page()
+        self._stack.addWidget(scroll)
+        lay.addLayout(self._page_title(
+            "APPEARANCE",
+            "Colours of the HUD orb, buttons, highlights and glow. Applied the next time IRA starts."))
+
+        self._accent_val = C.BLUE
+        self._accent2_val = C.GREEN
+        box, bl = self._make_field("palette", "PRIMARY ACCENT", "Buttons, highlights, AI chat and the orb's main colour")
+        self._accent_swatches = self._swatch_row(bl, self._ACCENT_PRESETS, "accent")
+        lay.addWidget(box)
+
+        box, bl = self._make_field("palette", "SECONDARY ACCENT", "Speaking state, success messages and the orb's second colour")
+        self._accent2_swatches = self._swatch_row(bl, self._ACCENT2_PRESETS, "accent2")
+        lay.addWidget(box)
+
+        box, bl = self._make_field("eye", "PREVIEW")
+        self._preview = QLabel()
+        self._preview.setFixedHeight(64)
+        bl.addWidget(self._preview)
+        reset = self._ghost_btn("RESET TO DEFAULT COLOURS")
+        reset.clicked.connect(lambda: self._set_accents("#00AFFF", "#00FF88"))
+        r = QHBoxLayout(); r.addWidget(reset); r.addStretch(1)
+        bl.addLayout(r)
+        lay.addWidget(box)
+        lay.addStretch(1)
+        self._refresh_swatches()
+
+    def _swatch_row(self, layout, presets, which):
+        row = QHBoxLayout(); row.setSpacing(8)
+        buttons = []
+        for name, hexv in presets:
+            b = QPushButton()
+            b.setFixedSize(34, 34)
+            b.setToolTip(f"{name}  {hexv}")
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setProperty("hex", hexv)
+            b.clicked.connect(lambda _, h=hexv, w=which: self._pick_accent(w, h))
+            row.addWidget(b)
+            buttons.append(b)
+        custom = self._ghost_btn("CUSTOM…")
+        custom.clicked.connect(lambda _, w=which: self._custom_accent(w))
+        row.addWidget(custom)
+        hexlbl = QLabel()
+        hexlbl.setFont(_font(9, QFont.Weight.DemiBold))
+        row.addWidget(hexlbl)
+        row.addStretch(1)
+        layout.addLayout(row)
+        return buttons, hexlbl
+
+    def _pick_accent(self, which, hexv):
+        if which == "accent":
+            self._accent_val = hexv.upper()
+        else:
+            self._accent2_val = hexv.upper()
+        self._refresh_swatches()
+
+    def _custom_accent(self, which):
+        cur = self._accent_val if which == "accent" else self._accent2_val
+        col = QColorDialog.getColor(QColor(cur), self, "Pick a colour")
+        if col.isValid():
+            self._pick_accent(which, col.name())
+
+    def _set_accents(self, a, a2):
+        self._accent_val, self._accent2_val = a.upper(), a2.upper()
+        self._refresh_swatches()
+
+    def _refresh_swatches(self):
+        for (buttons, lbl), cur in ((self._accent_swatches, self._accent_val),
+                                    (self._accent2_swatches, self._accent2_val)):
+            for b in buttons:
+                h = b.property("hex")
+                sel = h.upper() == cur.upper()
+                b.setStyleSheet(
+                    f"QPushButton {{ background: {h}; border-radius: 17px;"
+                    f" border: {'3px solid #FFFFFF' if sel else '1px solid rgba(255,255,255,0.15)'}; }}"
+                    f"QPushButton:hover {{ border: 2px solid rgba(255,255,255,0.7); }}")
+            lbl.setText(cur.upper())
+            lbl.setStyleSheet(f"color: {cur}; background: transparent; padding-left: 6px;")
+        a, a2 = _hex_rgb(self._accent_val), _hex_rgb(self._accent2_val)
+        self._preview.setStyleSheet(
+            "border-radius: 12px; border: 1px solid rgba(255,255,255,0.08);"
+            " background: qlineargradient(x1:0, y1:0, x2:1, y2:0,"
+            f" stop:0 rgba({a[0]},{a[1]},{a[2]},0.35), stop:0.5 rgba(11,12,15,0.9),"
+            f" stop:1 rgba({a2[0]},{a2[1]},{a2[2]},0.30));")
+        self._preview.setText(
+            f"<span style='color:{self._accent_val};font-weight:600'>● LISTENING</span>"
+            f"&nbsp;&nbsp;&nbsp;<span style='color:{self._accent2_val};font-weight:600'>● SPEAKING</span>")
+        self._preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+    # ── Performance ───────────────────────────────────────────────────────
+
+    def _build_performance_page(self):
+        scroll, lay = self._page()
+        self._stack.addWidget(scroll)
+        lay.addLayout(self._page_title(
+            "PERFORMANCE",
+            "Trade visual detail and voice quality for speed. HUD changes apply as soon as you save."))
+
+        box, bl = self._make_field("sparkles", "HUD ORB DETAIL", "Fewer particles = less CPU on slower PCs")
+        self._perf_quality = self._choice(self._QUALITY, _THEME.get("hud_quality"))
+        bl.addWidget(self._perf_quality)
+        lay.addWidget(box)
+
+        box, bl = self._make_field("activity", "HUD FRAME RATE", "Idle / while IRA speaks")
+        self._perf_fps = self._choice(self._FPS, _THEME.get("hud_fps"))
+        bl.addWidget(self._perf_fps)
+        lay.addWidget(box)
+
+        box, bl = self._make_field("sunrise", "BACKGROUND GLOW", "The coloured light behind the HUD")
+        self._perf_glow = self._choice([(True, "On"), (False, "Off — flat black, lighter")],
+                                       bool(_THEME.get("ambient_glow", True)))
+        bl.addWidget(self._perf_glow)
+        lay.addWidget(box)
+
+        box, bl = self._make_field("server", "AI BRAIN ORDER",
+                                   "Which brain answers first. Local needs Ollama running.")
+        self._perf_mode = self._choice(self._MODES, "cloud")
+        bl.addWidget(self._perf_mode)
+        lay.addWidget(box)
+
+        box, bl = self._make_field("speaker", "VOICE ENGINE", "How IRA's replies are spoken")
+        self._perf_engine = self._choice(self._ENGINES, "gemini")
+        bl.addWidget(self._perf_engine)
+        lay.addWidget(box)
+
+        box, bl = self._make_field("timer", "CLOUD VOICE WAIT",
+                                   "How long to wait for Gemini voice before the local voice takes over")
+        self._perf_wait = self._choice(self._VOICE_WAIT, 2.5)
+        bl.addWidget(self._perf_wait)
+        lay.addWidget(box)
+        lay.addStretch(1)
+
+    # ── key tests (run off the UI thread) ─────────────────────────────────
+
+    def _run_test(self, which: str, fn, button: QPushButton | None = None):
+        if button is not None:
+            button.setEnabled(False)
+            button.setProperty("_label", button.text())
+            button.setText("TESTING…")
+        self._test_buttons = getattr(self, "_test_buttons", {})
+        self._test_buttons[which] = button
+
+        def work():
+            try:
+                ok, msg = fn()
+            except Exception as e:
+                ok, msg = False, f"Test failed: {e}"
+            try:
+                self._testDone.emit(which, ok, msg)
+            except RuntimeError:
+                pass   # dialog closed meanwhile
+        threading.Thread(target=work, daemon=True, name=f"IRA-KeyTest-{which}").start()
+
+    def _on_test_done(self, which: str, ok: bool, msg: str):
+        btn = getattr(self, "_test_buttons", {}).pop(which, None)
+        if btn is not None:
+            try:
+                btn.setEnabled(True)
+                btn.setText(btn.property("_label") or "TEST")
+            except RuntimeError:
+                pass
+        target = {"gemini": self._gem_note, "xkiro": self._xk_note,
+                  "backup": self._backup_note}.get(which)
+        if target is not None:
+            self._set_note(target, ok, ("✓ " if ok else "✕ ") + msg)
+
+    def _test_gemini(self):
+        from core.settings_store import test_gemini_key
+        key, model = self._gem_key.text(), self._gem_model.currentText()
+        self._run_test("gemini", lambda: test_gemini_key(key, model), self._gem_test)
+
+    def _test_xkiro(self):
+        from core.settings_store import test_xkiro_key
+        key, model = self._xk_key.text(), self._xk_model.currentText()
+        self._run_test("xkiro", lambda: test_xkiro_key(key, model), self._xk_test)
+
+    def _fetch_models(self, which, fn, button):
+        button.setEnabled(False)
+
+        def work():
+            try:
+                models, err = fn(), ""
+            except Exception as e:
+                models, err = [], str(e)
+            try:
+                self._modelsDone.emit(which, models, err)
+            except RuntimeError:
+                pass
+        threading.Thread(target=work, daemon=True, name=f"IRA-Models-{which}").start()
+
+    def _fetch_gemini_models(self):
+        from core.settings_store import list_gemini_models
+        key = self._gem_key.text().strip()
+        if not key:
+            self._set_note(self._gem_note, False, "✕ Enter a Gemini key first.")
+            return
+        self._fetch_models("gemini", lambda: list_gemini_models(key), self._gem_fetch)
+
+    def _fetch_xkiro_models(self):
+        key = self._xk_key.text().strip()
+        if not key:
+            self._set_note(self._xk_note, False, "✕ Enter an xKiro key first.")
+            return
+
+        def fetch():
+            import requests
+            from core.providers.xkiro import _base_url
+            r = requests.get(f"{_base_url()}/models",
+                             headers={"Authorization": f"Bearer {key}"}, timeout=8)
+            r.raise_for_status()
+            return sorted({m.get("id", "") for m in r.json().get("data", []) if m.get("id")})
+        self._fetch_models("xkiro", fetch, self._xk_fetch)
+
+    def _on_models_done(self, which: str, models: list, err: str):
+        cb, btn, note = ((self._gem_model, self._gem_fetch, self._gem_note) if which == "gemini"
+                         else (self._xk_model, self._xk_fetch, self._xk_note))
+        try:
+            btn.setEnabled(True)
+        except RuntimeError:
+            return
+        if err or not models:
+            self._set_note(note, False, f"✕ Could not list models: {err or 'none returned'}"[:160])
+            return
+        current = cb.currentText().strip()
+        cb.clear()
+        cb.addItems(models)
+        if current:
+            idx = cb.findText(current, Qt.MatchFlag.MatchFixedString)
+            if idx >= 0:
+                cb.setCurrentIndex(idx)
+            else:
+                cb.setEditText(current)
+        self._set_note(note, True, f"✓ {len(models)} models available for this key.")
 
     def _build_profile_page(self):
         scroll, lay = self._page()
@@ -3225,14 +3727,14 @@ class SettingsOverlay(QWidget):
         test_out_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         test_out_btn.setStyleSheet(f"""
             QPushButton {{
-                background: rgba(0, 175, 255, 0.10);
+                background: rgba({C.BLUE_RGB}, 0.10);
                 color: {C.PRI};
-                border: 1px solid rgba(0, 175, 255, 0.22); border-radius: 9px;
+                border: 1px solid rgba({C.BLUE_RGB}, 0.22); border-radius: 9px;
                 letter-spacing: 0.6px; padding: 0 18px;
             }}
             QPushButton:hover {{
-                background: rgba(0, 175, 255, 0.16);
-                border: 1px solid rgba(0, 175, 255, 0.40);
+                background: rgba({C.BLUE_RGB}, 0.16);
+                border: 1px solid rgba({C.BLUE_RGB}, 0.40);
             }}
         """)
         test_out_btn.clicked.connect(self._test_audio_output)
@@ -3276,8 +3778,8 @@ class SettingsOverlay(QWidget):
         rbox = QWidget()
         rbox.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         rbox.setStyleSheet(f"""
-            background: rgba(0, 175, 255, 0.05);
-            border: 1px solid rgba(0, 175, 255, 0.14);
+            background: rgba({C.BLUE_RGB}, 0.05);
+            border: 1px solid rgba({C.BLUE_RGB}, 0.14);
             border-radius: 14px;
         """)
         rl = QVBoxLayout(rbox)
@@ -3291,14 +3793,14 @@ class SettingsOverlay(QWidget):
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
         btn.setStyleSheet(f"""
             QPushButton {{
-                background: rgba(0, 175, 255, 0.12);
+                background: rgba({C.BLUE_RGB}, 0.12);
                 color: {C.PRI};
-                border: 1px solid rgba(0, 175, 255, 0.30); border-radius: 10px;
+                border: 1px solid rgba({C.BLUE_RGB}, 0.30); border-radius: 10px;
                 letter-spacing: 0.6px;
             }}
             QPushButton:hover {{
-                background: rgba(0, 175, 255, 0.20);
-                border: 1px solid rgba(0, 175, 255, 0.50);
+                background: rgba({C.BLUE_RGB}, 0.20);
+                border: 1px solid rgba({C.BLUE_RGB}, 0.50);
             }}
         """)
         btn.clicked.connect(self.remoteRequested.emit)
@@ -3320,13 +3822,41 @@ class SettingsOverlay(QWidget):
         self.activateWindow()
 
     def _gather_providers(self) -> dict:
-        out = {}
-        for attr, key in [("_gem_key", "gemini_api_key"),
-                          ("_gem_model", "gemini_model")]:
-            v = getattr(self, attr).text().strip()
-            if v:
-                out[key] = v
-        return out
+        out = {
+            "gemini_api_key": self._gem_key.text().strip(),
+            "gemini_model":   self._gem_model.currentText().strip(),
+            "gemini_backup_keys": [ed.text().strip() for _, ed in self._backup_rows],
+            "xkiro_api_key":  self._xk_key.text().strip(),
+            "xkiro_model":    self._xk_model.currentText().strip(),
+            "provider_mode":  self._perf_mode.currentData(),
+            "tts_engine":     self._perf_engine.currentData(),
+            "gemini_tts_first_audio_seconds": self._perf_wait.currentData(),
+        }
+        return {k: v for k, v in out.items() if v not in (None, "")}
+
+    def _gather_ui_prefs(self) -> dict:
+        return {
+            "accent":       self._accent_val.upper(),
+            "accent2":      self._accent2_val.upper(),
+            "hud_quality":  self._perf_quality.currentData(),
+            "hud_fps":      self._perf_fps.currentData(),
+            "ambient_glow": bool(self._perf_glow.currentData()),
+        }
+
+    def _validate(self) -> str:
+        """Return an error to show, or "" when the form can be saved."""
+        keys = [("Gemini", self._gem_key.text()), ("xKiro", self._xk_key.text())]
+        keys += [("Backup", ed.text()) for _, ed in self._backup_rows]
+        for name, key in keys:
+            if key.strip() and any(c.isspace() for c in key.strip()):
+                return f"The {name} key contains spaces."
+        model = self._gem_model.currentText().strip()
+        if model and (" " in model or not model.lower().startswith(("gemini", "models/gemini", "learnlm", "gemma"))):
+            return "Gemini model should look like 'gemini-2.5-flash'."
+        xm = self._xk_model.currentText().strip()
+        if xm and "/" not in xm:
+            return "xKiro model needs a 'provider/model' id."
+        return ""
 
     def _gather_profile(self) -> dict:
         fav = "\n".join(l for l in self._fav.toPlainText().splitlines() if l.strip())
@@ -3353,13 +3883,27 @@ class SettingsOverlay(QWidget):
         return out
 
     def _save(self):
-        from core.settings_store import save_providers, save_profile
+        from core.settings_store import save_providers, save_profile, save_ui_prefs
+
+        problem = self._validate()
+        if problem:
+            self._status.setText(problem)
+            self._status.setStyleSheet(f"color: {C.ERROR}; background: transparent;")
+            return
 
         prov = self._gather_providers()
         prof = self._gather_profile()
         audio = self._gather_audio()
+        ui_prefs = self._gather_ui_prefs()
         r1 = save_providers(prov)
         r2 = save_profile(prof)
+        r3 = save_ui_prefs(ui_prefs)
+        if self.performance_changed and not r3["errors"]:
+            try:
+                self.performance_changed(ui_prefs["hud_quality"], ui_prefs["hud_fps"],
+                                         ui_prefs["ambient_glow"])
+            except Exception as e:
+                print(f"[Settings] Could not apply performance settings: {e}")
 
         # Save audio devices to persona_config.json
         if audio:
@@ -3375,15 +3919,17 @@ class SettingsOverlay(QWidget):
             except Exception as e:
                 print(f"[Audio] Failed to save device config: {e}")
 
-        errs = r1["errors"] + r2["errors"]
+        errs = r1["errors"] + r2["errors"] + r3["errors"]
         if errs:
             self._status.setText("  ".join(errs)[:56])
             self._status.setStyleSheet(f"color: {C.ERROR}; background: transparent;")
             return
 
-        self._status.setText("Saved")
+        colours_changed = any(k in r3["saved"] for k in ("accent", "accent2"))
+        self._status.setText("Saved — restart IRA to see the new colours"
+                             if colours_changed else "Saved")
         self._status.setStyleSheet(f"color: {C.GREEN}; background: transparent;")
-        QTimer.singleShot(750, self._do_close)
+        QTimer.singleShot(1800 if colours_changed else 750, self._do_close)
 
     def _do_close(self):
         self.hide()
@@ -3394,7 +3940,29 @@ class SettingsOverlay(QWidget):
         p = load_providers()
         prof = load_profile()
         self._gem_key.setText(p.get("gemini_api_key", ""))
-        self._gem_model.setText(p.get("gemini_model", ""))
+        model = p.get("gemini_model", "")
+        if model:
+            idx = self._gem_model.findText(model, Qt.MatchFlag.MatchFixedString)
+            if idx >= 0:
+                self._gem_model.setCurrentIndex(idx)
+            else:
+                self._gem_model.setEditText(model)
+        for key in p.get("gemini_backup_keys", []):
+            self._add_backup_row(key)
+        self._xk_key.setText(p.get("xkiro_api_key", ""))
+        self._xk_model.setEditText(p.get("xkiro_model", "") or self._XKIRO_DEFAULT_MODEL)
+        self._select_data(self._perf_mode, p.get("provider_mode", "cloud"))
+        self._select_data(self._perf_engine, p.get("tts_engine", "gemini"))
+        self._select_data(self._perf_wait, p.get("gemini_tts_first_audio_seconds", 2.5))
+        try:
+            from core.settings_store import load_ui_prefs
+            prefs = load_ui_prefs()
+            self._set_accents(prefs["accent"], prefs["accent2"])
+            self._select_data(self._perf_quality, prefs["hud_quality"])
+            self._select_data(self._perf_fps, prefs["hud_fps"])
+            self._select_data(self._perf_glow, bool(prefs["ambient_glow"]))
+        except Exception as e:
+            print(f"[Settings] Could not load appearance prefs: {e}")
         self._name.setText(prof.get("name", ""))
         self._city.setText(prof.get("city", ""))
         lang = prof.get("language", "")
@@ -3809,6 +4377,7 @@ class MainWindow(QMainWindow):
         ov.autostart_check = self._check_autostart
         ov.autostart_requested = self._toggle_autostart
         ov.reset_onboarding_requested = self.reset_onboarding
+        ov.performance_changed = self._apply_performance
         ov.refresh_autostart()
         ow, oh = SettingsOverlay._OW, SettingsOverlay._OH
         ov.setGeometry(
@@ -3821,6 +4390,11 @@ class MainWindow(QMainWindow):
         ov.raise_()
         ov._focus()
         self._settings_overlay = ov
+
+    def _apply_performance(self, quality: str, fps: str, glow: bool):
+        """Live-apply Settings › Performance to the HUD and background."""
+        self.hud.apply_performance(quality, fps)
+        self._ambient.set_enabled(glow)
 
     def _close_settings(self):
         if self._settings_dim:
@@ -4003,7 +4577,7 @@ class MainWindow(QMainWindow):
                 background: transparent; width: 3px; border: none;
             }}
             QScrollBar::handle:vertical {{
-                background: rgba(0, 175, 255, 0.18); border-radius: 2px; min-height: 12px;
+                background: rgba({C.BLUE_RGB}, 0.18); border-radius: 2px; min-height: 12px;
             }}
             QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
                 height: 0; border: none;
@@ -4291,11 +4865,11 @@ class MainWindow(QMainWindow):
                 border: 1px solid rgba(255, 255, 255, 0.07);
                 border-radius: 11px;
                 padding: 2px 12px;
-                selection-background-color: rgba(0, 175, 255, 0.35);
+                selection-background-color: rgba({C.BLUE_RGB}, 0.35);
             }}
             QLineEdit:focus {{
                 background: rgba(16, 18, 20, 0.78);
-                border: 1px solid rgba(0, 175, 255, 0.55);
+                border: 1px solid rgba({C.BLUE_RGB}, 0.55);
             }}
         """)
         self._input.returnPressed.connect(self._send)
@@ -4317,7 +4891,7 @@ class MainWindow(QMainWindow):
         w.setStyleSheet(f"""
             QWidget#ContentPanel {{
                 background: rgba(16, 18, 20, 0.40);
-                border: 1px solid rgba(0, 175, 255, 0.10);
+                border: 1px solid rgba({C.BLUE_RGB}, 0.10);
                 border-radius: 16px;
             }}
         """)
@@ -4354,7 +4928,7 @@ class MainWindow(QMainWindow):
         lay.addLayout(hdr)
 
         sep = QFrame(); sep.setFrameShape(QFrame.Shape.HLine)
-        sep.setStyleSheet("border: none; border-top: 1px solid rgba(0, 175, 255, 0.08);")
+        sep.setStyleSheet(f"border: none; border-top: 1px solid rgba({C.BLUE_RGB}, 0.08);")
         lay.addWidget(sep)
 
         self._content_display = QTextEdit()
@@ -4365,7 +4939,7 @@ class MainWindow(QMainWindow):
             QTextEdit {{
                 background: rgba(7, 7, 7, 0.35);
                 color: {C.TEXT};
-                border: 1px solid rgba(0, 175, 255, 0.06);
+                border: 1px solid rgba({C.BLUE_RGB}, 0.06);
                 border-radius: 12px;
                 padding: 8px 12px;
                 selection-background-color: {C.PRI_GHO};
@@ -4374,7 +4948,7 @@ class MainWindow(QMainWindow):
                 background: {C.BG}; width: 4px; border: none;
             }}
             QScrollBar::handle:vertical {{
-                background: rgba(0, 175, 255, 0.15); border-radius: 2px; min-height: 16px;
+                background: rgba({C.BLUE_RGB}, 0.15); border-radius: 2px; min-height: 16px;
             }}
             QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
                 height: 0; border: none;

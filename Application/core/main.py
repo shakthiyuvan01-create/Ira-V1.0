@@ -2776,6 +2776,18 @@ class JarvisLive:
             text = str(error)
             if (any(m in text.upper() for m in ("429", "RESOURCE_EXHAUSTED", "QUOTA"))
                     and "GEMINI_QUOTA_COOLDOWN_ACTIVE" not in text):
+                # Try each backup key saved in Settings before cooling down.
+                from core.settings_store import gemini_keys, rotate_gemini_key
+                for _ in range(max(0, len(gemini_keys()) - 1)):
+                    if not rotate_gemini_key():
+                        break
+                    self.ui.write_log("SYS: Gemini key quota reached; switched to a backup key.")
+                    try:
+                        return await self._chat_with_gemini_tools(messages)
+                    except Exception as retry_error:
+                        text = str(retry_error)
+                        if not any(m in text.upper() for m in ("429", "RESOURCE_EXHAUSTED", "QUOTA")):
+                            raise
                 delay = _gemini_retry_delay_seconds(text)
                 self._gemini_tool_quota_until = time.monotonic() + delay
                 try:

@@ -1,6 +1,7 @@
 # ---- Secrets — NEVER commit ----
 .env
 core/config/api_keys.json
+core/config/ui_settings.json
 core/config/firebase_config.json
 core/config/smart_home.key
 core/config/learned_rules.json
