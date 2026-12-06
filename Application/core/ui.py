@@ -52,6 +52,9 @@ _RIGHT_W = 368   # widened — gives the activity log more room
 
 _OS = platform.system()  # "Windows" | "Darwin" | "Linux"
 
+# Stylesheet assets (QSS needs a file URL; forward slashes work on Windows too)
+_CHEVRON_DOWN = (BASE_DIR / "assets" / "ui" / "chevron-down.svg").as_posix()
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 #  Design tokens — premium dark glass (Apple / OpenAI / Microsoft / Linear)
@@ -137,6 +140,14 @@ class C:
     GLOW      = BLUE
 
 
+def _mix(a: tuple, b: tuple, k: float) -> tuple[int, int, int]:
+    """Blend colour a towards b by k (0..1)."""
+    return tuple(int(x + (y - x) * k) for x, y in zip(a, b))
+
+
+_WHITE_T = (255, 255, 255)
+
+
 def _orb_tint(blend: float, eb: int) -> tuple[int, int, int]:
     """Orb particle colour: secondary accent -> primary accent by ``blend``,
     lifted on red with energy bucket ``eb`` (matches the original blue/green
@@ -147,6 +158,45 @@ def _orb_tint(blend: float, eb: int) -> tuple[int, int, int]:
     b = b2 + (b1 - b2) * blend
     lift = 40 + int((eb + 0.5) / 3.0 * 60)
     return min(255, int(r) + lift), max(0, min(255, int(g))), max(0, min(255, int(b)))
+
+
+class T:
+    """Type scale (pixel sizes). Every text in the shell picks one of these."""
+    MICRO   = 9     # tiny meta labels (stat captions, shortcut hints)
+    CAPTION = 10    # timestamps, helper text, section labels
+    SMALL   = 11    # secondary rows, nav items
+    BODY    = 12    # chat, inputs, primary rows
+    TITLE   = 14    # card titles
+    H2      = 18    # overlay titles
+    H1      = 24    # hero numbers / clock
+
+
+class R:
+    """Corner radii."""
+    SM = 8      # chips, small buttons
+    MD = 10     # inputs, nav items, buttons
+    LG = 14     # cards, panels
+    XL = 20     # overlays / dialogs
+
+
+class S:
+    """Spacing scale (4 px grid)."""
+    XS, SM, MD, LG, XL = 4, 8, 12, 16, 24
+
+
+_SCROLLBAR_QSS = """
+    QScrollBar:vertical {
+        background: transparent; width: 6px; margin: 4px 1px; border: none;
+    }
+    QScrollBar::handle:vertical {
+        background: rgba(255, 255, 255, 0.10);
+        border-radius: 3px; min-height: 24px;
+    }
+    QScrollBar::handle:vertical:hover { background: rgba(255, 255, 255, 0.22); }
+    QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+    QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: none; }
+    QScrollBar:horizontal { height: 0; }
+"""
 
 
 def qcol(h: str, a: int = 255) -> QColor:
@@ -421,6 +471,9 @@ _ICON_SVG: dict[str, str] = {
                    '<path d="m10 15 5-3-5-3z"/>',
     "zap":         '<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>',
     "circle":      '<circle cx="12" cy="12" r="8"/>',
+    "gamepad":     '<line x1="6" y1="12" x2="10" y2="12"/><line x1="8" y1="10" x2="8" y2="14"/>'
+                   '<line x1="15" y1="13" x2="15.01" y2="13"/><line x1="18" y1="11" x2="18.01" y2="11"/>'
+                   '<rect x="2" y="6" width="20" height="12" rx="2"/>',
     "book":        '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>',
     "cake":        '<path d="M20 21v-8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8"/>'
                    '<path d="M4 16s.5-1 2-1 2.5 2 4 2 2.5-2 4-2 2.5 2 4 2 2-1 2-1"/>'
@@ -814,10 +867,15 @@ _metrics = _SysMetrics()
 # ─────────────────────────────────────────────────────────────────────────────
 
 class HudCanvas(QWidget):
-    _PARTICLES_BY_QUALITY = {"low": 260, "balanced": 600, "high": 1000}
+    _PARTICLES_BY_QUALITY = {"low": 450, "balanced": 900, "high": 1400}
     _INTERVALS_BY_FPS = {"saver": (100, 50), "balanced": (66, 33), "smooth": (33, 16)}
-    _NUM_PARTICLES = _PARTICLES_BY_QUALITY.get(_THEME.get("hud_quality"), 600)
+    _NUM_PARTICLES = _PARTICLES_BY_QUALITY.get(_THEME.get("hud_quality"), 900)
     _IDLE_MS, _ACTIVE_MS = _INTERVALS_BY_FPS.get(_THEME.get("hud_fps"), (66, 33))
+    _NUM_ORBIT = 132        # sparks riding three tilted orbit rings
+    _NUM_MOTES = 64         # faint dust drifting in the halo around the core
+    _MAX_BURST = 90         # cap on live burst sparks (keeps frames cheap)
+    _ADD = QPainter.CompositionMode.CompositionMode_Plus
+    _OVER = QPainter.CompositionMode.CompositionMode_SourceOver
     _SPEC_N = 44
 
     def __init__(self, face_path: str, parent=None):
@@ -844,6 +902,11 @@ class HudCanvas(QWidget):
         self._energy = 0.0
         self._target_energy = 0.0
         self._burst_particles: list[dict] = []
+        self._orbit_rings = self._init_orbit_rings()
+        self._orbit = self._init_orbit(HudCanvas._NUM_ORBIT)
+        self._motes = [self._new_mote(fresh=True) for _ in range(HudCanvas._NUM_MOTES)]
+        self._bloom_cache: dict[tuple, QPixmap] = {}
+        self._pulse = 0.0   # smoothed live voice level, drives the core bloom
         self._spec_heights: list[float] = [0.0] * HudCanvas._SPEC_N
 
         # Live audio levels (0..1), written from audio threads, read each frame.
@@ -913,7 +976,7 @@ class HudCanvas(QWidget):
                 ),
                 "color_blend": random.uniform(0, 1),
                 "br": random.uniform(0.50, 1.0),
-                "use_glow": random.random() < 0.16,
+                "use_glow": random.random() < 0.24,
                 "phase": random.uniform(0, 2 * math.pi),
                 "wf1": wf1,
                 "wf2": wf2,
@@ -933,6 +996,75 @@ class HudCanvas(QWidget):
                 "tp": (theta + phi) * 2.5,
             })
         return particles
+
+    @staticmethod
+    def _init_orbit_rings() -> list[tuple[float, float, float, float, float]]:
+        """Three tilted rings around the sphere: (radius, cos/sin of the tilt,
+        cos/sin of the node angle). Precomputed so the paint path is just mults."""
+        rings = []
+        for radius, incl, node in ((1.26, 1.18, 0.35), (1.36, -0.92, 2.2), (1.14, 0.34, 4.1)):
+            rings.append((radius, math.cos(incl), math.sin(incl),
+                          math.cos(node), math.sin(node)))
+        return rings
+
+    def _init_orbit(self, count: int) -> list[dict]:
+        orbit = []
+        for i in range(count):
+            ring = i % len(self._orbit_rings)
+            orbit.append({
+                "ring": ring,
+                "a": random.uniform(0, 2 * math.pi),
+                # alternate rings spin opposite ways; jitter keeps them loose
+                "w": (1 if ring != 1 else -1) * random.uniform(0.7, 1.3),
+                "rj": random.uniform(-0.05, 0.05),
+                "yj": random.uniform(-0.035, 0.035),
+                "size": random.uniform(3.0, 4.8) if random.random() < 0.2
+                        else random.uniform(1.6, 2.6),
+                "cb": int(random.uniform(0, 7.99)),
+                "tw": random.uniform(0, 2 * math.pi),
+            })
+        return orbit
+
+    @staticmethod
+    def _new_mote(fresh: bool = False) -> dict:
+        return {
+            "ang": random.uniform(0, 2 * math.pi),
+            # radius as a fraction of the widget's short side
+            "r": random.uniform(0.20, 0.44) if fresh else random.uniform(0.20, 0.30),
+            "vr": random.uniform(0.0004, 0.0014),
+            "va": random.uniform(-0.004, 0.004),
+            "life": random.uniform(0.2, 1.0) if fresh else 1.0,
+            "size": random.uniform(1.0, 2.6),
+            "cb": int(random.uniform(0, 7.99)),
+            "tw": random.uniform(0, 2 * math.pi),
+        }
+
+    def _get_bloom(self, r: int, eb: int) -> QPixmap:
+        """Bright core bloom sprite: white-hot centre fading through cyan into
+        a blue/green halo. Cached per (radius, energy bucket)."""
+        key = (r, eb)
+        pm = self._bloom_cache.get(key)
+        if pm is None:
+            if len(self._bloom_cache) > 48:
+                self._bloom_cache.clear()
+            d = r * 2 + 2
+            pm = QPixmap(d, d)
+            pm.fill(Qt.GlobalColor.transparent)
+            q = QPainter(pm)
+            q.setRenderHint(QPainter.RenderHint.Antialiasing)
+            eq = eb / 7.0
+            g = QRadialGradient(d / 2, d / 2, r)
+            g.setColorAt(0.0,  QColor(*_mix(C.BLUE_T, _WHITE_T, 0.85), 130 + int(eq * 60)))
+            g.setColorAt(0.06, QColor(*_mix(C.BLUE_T, _WHITE_T, 0.55), 95 + int(eq * 45)))
+            g.setColorAt(0.22, QColor(*_mix(C.BLUE_T, _WHITE_T, 0.10), 45 + int(eq * 25)))
+            g.setColorAt(0.55, QColor(*_mix(C.BLUE_T, C.GREEN_T, 0.55), 14 + int(eq * 12)))
+            g.setColorAt(1.0,  QColor(*C.GREEN_T, 0))
+            q.setBrush(QBrush(g))
+            q.setPen(Qt.PenStyle.NoPen)
+            q.drawEllipse(QPointF(d / 2, d / 2), r, r)
+            q.end()
+            self._bloom_cache[key] = pm
+        return pm
 
     def _rotate(self, x: float, y: float, z: float) -> tuple[float, float, float]:
         cos_y, sin_y = math.cos(self._rot_y), math.sin(self._rot_y)
@@ -1000,10 +1132,10 @@ class HudCanvas(QWidget):
         q.setRenderHint(QPainter.RenderHint.Antialiasing)
         q.scale(sw / W, sh / H)   # draw in widget coords, rasterised at 0.5×
 
-        glow_r = fw * 0.42
-        gi = 12 + int(eq * 16)
+        glow_r = fw * 0.46
+        gi = 22 + int(eq * 30)
         q.setBrush(QBrush(_radial(cx, cy, glow_r, [
-            (0.0,  QColor(120, 220, 255, gi)),
+            (0.0,  QColor(*_mix(C.BLUE_T, _WHITE_T, 0.45), gi)),
             (0.35, QColor(*C.BLUE_T, max(0, gi - 5))),
             (0.75, QColor(*C.GREEN_T, max(0, gi - 12))),
             (1.0,  QColor(*C.GREEN_T, 0)),
@@ -1013,12 +1145,12 @@ class HudCanvas(QWidget):
 
         side_r = fw * 0.5
         q.setBrush(QBrush(_radial(cx - fw * 0.24, cy + fw * 0.10, side_r, [
-            (0.0, QColor(*C.BLUE_T, 8 + int(eq * 6))),
+            (0.0, QColor(*C.BLUE_T, 14 + int(eq * 12))),
             (1.0, QColor(*C.BLUE_T, 0)),
         ])))
         q.drawEllipse(QPointF(cx, cy), side_r, side_r)
         q.setBrush(QBrush(_radial(cx + fw * 0.24, cy + fw * 0.10, side_r, [
-            (0.0, QColor(*C.GREEN_T, 7 + int(eq * 6))),
+            (0.0, QColor(*C.GREEN_T, 12 + int(eq * 12))),
             (1.0, QColor(*C.GREEN_T, 0)),
         ])))
         q.drawEllipse(QPointF(cx, cy), side_r, side_r)
@@ -1091,10 +1223,32 @@ class HudCanvas(QWidget):
         self._rot_y += 0.005 * speed + 0.0012 * math.sin(self._motion_time * 0.2)
         self._rot_x += 0.002 * speed + 0.0006 * math.cos(self._motion_time * 0.26)
 
-        if e > 0.1 and random.random() < e * 0.12:
+        # live voice level, smoothed — pulses the core bloom with each syllable
+        self._pulse += ((voice if self._ira_audible else 0.0) - self._pulse) * 0.45
+
+        # orbit sparks: a lazy drift at idle, whipping round while IRA speaks
+        ow = (self._tmr.interval() / 1000.0) * (0.22 + e * 1.6)
+        for o in self._orbit:
+            o["a"] += o["w"] * ow
+
+        # halo dust: drifts slowly outward, fades, respawns near the shell
+        mote_k = 1.0 + e * 2.5
+        for i, m in enumerate(self._motes):
+            m["r"] += m["vr"] * mote_k
+            m["ang"] += m["va"] * mote_k
+            m["life"] -= 0.004 * mote_k
+            if m["life"] <= 0 or m["r"] > 0.5:
+                self._motes[i] = self._new_mote()
+
+        # sparks thrown off the shell — a faint trickle at idle, a steady
+        # spray while speaking (several per frame at peak), hard-capped
+        rate = 0.04 + e * 0.9
+        n_new = int(rate) + (1 if random.random() < rate - int(rate) else 0)
+        n_new = min(n_new, HudCanvas._MAX_BURST - len(self._burst_particles))
+        for _ in range(max(0, n_new)):
             theta = random.uniform(0, 2 * math.pi)
             phi = math.acos(2 * random.uniform(0, 1) - 1)
-            speed_out = random.uniform(2.0, 5.0) * e
+            speed_out = random.uniform(1.2, 2.4) + random.uniform(2.0, 5.0) * e
             self._burst_particles.append({
                 "x": math.sin(phi) * math.cos(theta),
                 "y": math.sin(phi) * math.sin(theta),
@@ -1103,12 +1257,12 @@ class HudCanvas(QWidget):
                 "vy": math.sin(phi) * math.sin(theta) * speed_out,
                 "vz": math.cos(phi) * speed_out,
                 "life": 1.0,
-                "size": random.uniform(2.0, 4.0),
+                "size": random.uniform(1.4, 4.2),
                 "color_blend": random.uniform(0, 1),
             })
 
         dt = 0.033
-        decay = 0.03 + e * 0.04
+        decay = 0.022 + e * 0.035
         alive = []
         for bp in self._burst_particles:
             bp["life"] -= decay
@@ -1170,6 +1324,19 @@ class HudCanvas(QWidget):
         breath = breath_idle + (breath_speak - breath_idle) * e
         pulse  = pulse_idle + (pulse_speak - pulse_idle) * e
         sphere_r = fw * 0.30 * breath * pulse
+        pv = self._pulse
+        ADD, OVER = HudCanvas._ADD, HudCanvas._OVER
+
+        # ── Core bloom: additive white-hot heart that swells with the voice ─
+        if not self.muted:
+            br_r = int(fw * (0.30 + 0.05 * e + 0.05 * pv) * breath / 4) * 4
+            bloom = self._get_bloom(max(8, br_r), int(e * 7.99))
+            p.setCompositionMode(ADD)
+            p.setOpacity(min(1.0, 0.50 + 0.12 * e + 0.30 * pv
+                             + 0.06 * math.sin(t * 0.9)))
+            p.drawPixmap(int(cx - bloom.width() / 2), int(cy - bloom.height() / 2), bloom)
+            p.setOpacity(1.0)
+            p.setCompositionMode(OVER)
 
         # rotation trig hoisted once per frame — the old per-particle
         # _rotate() call re-computed 4 trig calls × 2000 particles/frame
@@ -1236,6 +1403,51 @@ class HudCanvas(QWidget):
 
         glow_boost = 1.0 + e * 0.8
         eb_dot = int(e * 2.99)
+
+        # ── Orbit rings: project once, split into behind / in front ────────
+        orbit_back: list[tuple] = []
+        orbit_front: list[tuple] = []
+        rings = self._orbit_rings
+        tail_step = 0.045 + e * 0.05
+        for o in self._orbit:
+            R, ci, si, cn, sn = rings[o["ring"]]
+            rr = R + o["rj"]
+            yl = o["yj"]
+            tw = 0.65 + 0.35 * _sin(t * 2.3 + o["tw"])
+            # head + two fading ghosts trailing behind along the ring
+            for k in range(3):
+                a = o["a"] - o["w"] * tail_step * k
+                xl = _cos(a) * rr
+                zl = _sin(a) * rr
+                y1 = yl * ci - zl * si
+                z1 = yl * si + zl * ci
+                x2 = xl * cn + z1 * sn
+                z2 = -xl * sn + z1 * cn
+                xx = x2 * cy_ + z2 * sy_
+                zz = -x2 * sy_ + z2 * cy_
+                yy = y1 * cx_ - zz * sx_
+                z = y1 * sx_ + zz * cx_
+                persp = 2.5 / (z + 2.5)
+                px = cx + xx * sphere_r * persp
+                py = cy - yy * sphere_r * persp
+                d3 = (z + 1.5) / 3.0
+                depth_fac = 0.25 if d3 < 0.25 else (1.0 if d3 > 1.0 else d3)
+                fade = (1.0, 0.45, 0.18)[k]
+                size = o["size"] * persp * (1.0 - 0.25 * k)
+                item = (px, py, size, depth_fac * tw * fade, o["cb"])
+                (orbit_back if z < 0 else orbit_front).append(item)
+
+        def _draw_orbit(items):
+            p.setCompositionMode(ADD)
+            for px, py, size, op, cb in items:
+                gs = self._get_tinted_glow(int(size * (2.0 + e * 0.8)) + 1, cb, eb_dot)
+                p.setOpacity(min(1.0, op * (1.0 + 0.4 * e)))
+                p.drawPixmap(int(px - gs.width() * 0.5), int(py - gs.height() * 0.5), gs)
+            p.setOpacity(1.0)
+            p.setCompositionMode(OVER)
+
+        if not self.muted:
+            _draw_orbit(orbit_back)
         for _z, px, py, psize, depth_fac, color_blend, use_glow, br in draw_list:
             de = depth_fac
             # per-particle brightness × depth falloff → richer tonal variation
@@ -1246,10 +1458,13 @@ class HudCanvas(QWidget):
             # glow particles: one tinted halo sprite (halo + core merged) —
             # a single blit instead of two, and the colour carries the warmth
             if use_glow and psize >= 1.5:
-                gs = self._get_tinted_glow(int(psize * (1.3 + e * 0.3)), cb, eb_dot)
-                p.setOpacity(de * (0.85 + e * 0.15) * bri)
+                # additive blit — overlapping halos stack into real bloom
+                gs = self._get_tinted_glow(int(psize * (1.8 + e * 0.6)), cb, eb_dot)
+                p.setCompositionMode(ADD)
+                p.setOpacity(min(1.0, de * (0.85 + e * 0.15) * bri))
                 p.drawPixmap(int(px - gs.width() * 0.5),
                              int(py - gs.height() * 0.5), gs)
+                p.setCompositionMode(OVER)
             else:
                 # cached soft-dot sprite instead of a per-particle AA ellipse —
                 # a pixmap blit is ~20x cheaper than drawEllipse + antialiasing
@@ -1271,6 +1486,31 @@ class HudCanvas(QWidget):
 
         p.setOpacity(1.0)
 
+        if not self.muted:
+            _draw_orbit(orbit_front)
+
+        # ── Halo dust: faint twinkling motes drifting outward ───────────────
+        p.setCompositionMode(ADD)
+        mote_boost = 0.55 + 0.45 * e
+        for m in self._motes:
+            life = m["life"]
+            # fade in over the first 15% of life, out over the rest
+            env = (1.0 - life) / 0.15 if life > 0.85 else life / 0.85
+            op = env * mote_boost * (0.5 + 0.5 * _sin(t * 3.1 + m["tw"]))
+            if op < 0.03:
+                continue
+            mx = cx + _cos(m["ang"]) * m["r"] * fw
+            my = cy + _sin(m["ang"]) * m["r"] * fw * 0.94
+            sb = max(1, int(m["size"]))
+            dkey = (sb, m["cb"], eb_dot)
+            spr = self._dot_cache.get(dkey)
+            if spr is None:
+                spr = self._make_dot_sprite(sb, m["cb"], eb_dot)
+                self._dot_cache[dkey] = spr
+            p.setOpacity(min(1.0, op))
+            p.drawPixmap(int(mx - spr.width() / 2), int(my - spr.height() / 2), spr)
+        p.setOpacity(1.0)
+
         # ── Burst particles ─────────────────────────────────────────────────
         for bp in self._burst_particles:
             bx, by, bz = self._rotate(bp["x"], bp["y"], bp["z"])
@@ -1285,8 +1525,10 @@ class HudCanvas(QWidget):
             bg = int((1.0 - col_blend * 0.314) * 255 * bdepth)
             bb = int((0.533 + col_blend * 0.467) * 255 * bdepth)
 
-            sprite = self._get_glow_sprite(int(bsize * 2.5))
-            p.setOpacity(bp["life"] * 0.7)
+            sprite = self._get_tinted_glow(int(bsize * 3.0) + 1,
+                                           int(col_blend * 7.99), eb_dot)
+            p.setCompositionMode(ADD)
+            p.setOpacity(min(1.0, bp["life"] * 0.9))
             p.drawPixmap(int(bpx - sprite.width() / 2),
                          int(bpy - sprite.height() / 2), sprite)
             p.setOpacity(1.0)
@@ -1300,6 +1542,7 @@ class HudCanvas(QWidget):
             ))
             core_sz_b = max(0.5, bsize * 0.5)
             p.drawEllipse(QPointF(bpx, bpy), core_sz_b, core_sz_b)
+            p.setCompositionMode(OVER)
 
         # ── Status capsule ──────────────────────────────────────────────────
         self._paint_status(p, cx, cy, fw, e)
@@ -1415,14 +1658,19 @@ class _IconButton(QPushButton):
         self._color = color
         self._hover = False
         self._hover_amt = 0.0
+        self._icon_color: str | None = None
+        self._badge = ""
+        self._badge_color = C.MUTED
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        if text:
+            self.setAccessibleName(text)
         self.setStyleSheet("QPushButton { background: transparent; border: none; }")
         if square:
             self.setFixedSize(fixed_h, fixed_h)
         else:
             self.setFixedHeight(fixed_h)
-        self._isize = max(13, fixed_h - 13)
+        self._isize = max(14, min(16, fixed_h - 14))
         # smooth hover fade — the timer only runs while a transition is in flight
         self._hover_tmr = QTimer(self)
         self._hover_tmr.setInterval(16)
@@ -1445,6 +1693,17 @@ class _IconButton(QPushButton):
 
     def set_text(self, text: str):
         self._txt = text
+        self.setAccessibleName(text)
+        self.update()
+
+    def set_icon_color(self, color: str | None):
+        """Tint the icon separately from the label (None = follow label)."""
+        self._icon_color = color
+        self.update()
+
+    def set_badge(self, text: str, color: str = C.MUTED):
+        """Small right-aligned status chip, e.g. "On", "Muted", "F11"."""
+        self._badge, self._badge_color = text, color
         self.update()
 
     def enterEvent(self, e):
@@ -1466,30 +1725,58 @@ class _IconButton(QPushButton):
         down = self.isDown()
         ha = self._hover_amt
         if down or ha > 0.01:
-            p.setBrush(_brush(C.WHITE, 30 if down else int(15 * ha)))
-            p.setPen(_pen(self._color, 1.0, 38 if down else int(28 * ha)))
+            p.setBrush(_brush(C.WHITE, 22 if down else int(12 * ha)))
+            p.setPen(_pen(C.WHITE, 1.0, 26 if down else int(16 * ha)))
             p.drawRoundedRect(QRectF(0.5, 0.5, W - 1, H - 1), r, r)
+        if self.hasFocus():
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(_pen(C.BLUE, 1.2, 170))
+            p.drawRoundedRect(QRectF(1, 1, W - 2, H - 2), r, r)
 
-        lift = 1 if (self._hover or down) else 0   # gentle hover lift (1px)
+        # label brightens toward white on hover; the icon keeps its tint
         draw_color = self._color
+        if ha > 0.01 or down:
+            c = QColor(self._color)
+            t = 1.0 if down else ha
+            draw_color = QColor(
+                int(c.red() + (255 - c.red()) * 0.55 * t),
+                int(c.green() + (255 - c.green()) * 0.55 * t),
+                int(c.blue() + (255 - c.blue()) * 0.55 * t)).name()
+        icon_color = self._icon_color or draw_color
         if self._icon:
             size = self._isize
-            pm = icon_pm(self._icon, draw_color, size)
+            pm = icon_pm(self._icon, icon_color, size)
             if self._txt:
-                p.drawPixmap(int(11), int((H - size) / 2) - lift, pm)
-                tx = 11 + size + 9
+                p.drawPixmap(10, int((H - size) / 2), pm)
+                tx = 10 + size + 10
             else:
-                p.drawPixmap(int((W - size) / 2), int((H - size) / 2) - lift, pm)
+                p.drawPixmap(int((W - size) / 2), int((H - size) / 2), pm)
                 tx = W
         else:
             tx = 12
 
-        if self._txt and tx < W - 6:
+        right = W - 10
+        if self._badge:
+            bf = _font(T.CAPTION, QFont.Weight.DemiBold, 0.2)
+            bw = QFontMetrics(bf).horizontalAdvance(self._badge) + 14
+            bh = min(18, H - 8)
+            br = QRectF(W - 8 - bw, (H - bh) / 2, bw, bh)
+            p.setBrush(_brush(self._badge_color, 30))
+            p.setPen(_pen(self._badge_color, 1.0, 70))
+            p.drawRoundedRect(br, bh / 2, bh / 2)
+            p.setFont(bf)
+            p.setPen(_pen(self._badge_color, 1))
+            p.drawText(br, Qt.AlignmentFlag.AlignCenter, self._badge)
+            right = br.left() - 8
+
+        if self._txt and tx < right:
             p.setPen(_pen(draw_color, 1))
-            p.setFont(_font(9, QFont.Weight.DemiBold if self._hover else QFont.Weight.Normal))
-            p.drawText(QRectF(tx, -lift, W - tx - 10, H),
-                       Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
-                       self._txt)
+            f = _font(T.SMALL, QFont.Weight.Medium)
+            p.setFont(f)
+            txt = QFontMetrics(f).elidedText(self._txt, Qt.TextElideMode.ElideRight,
+                                             int(right - tx))
+            p.drawText(QRectF(tx, 0, right - tx, H),
+                       Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, txt)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1596,161 +1883,199 @@ class SysStatusCard(QWidget):
 # ─────────────────────────────────────────────────────────────────────────────
 
 class LogWidget(QTextEdit):
+    """Conversation + activity feed.
+
+    IRA and the user get chat bubbles (IRA left, user right) with a small
+    "Name · time" caption above. System, command and error lines are quiet
+    centred captions. IRA's replies are typed in; everything else lands at once.
+    """
+
     _sig = pyqtSignal(str)
+
+    # prefix -> (kind, caption). Prefixes are stripped from the shown text.
+    _PREFIXES = (
+        ("you:", "you", "You"),
+        ("ira:", "ai", "IRA"),
+        ("err:", "err", "Error"),
+        ("cmd:", "cmd", ""),
+        ("file:", "file", ""),
+        ("sys:", "sys", ""),
+        ("meeting:", "sys", "Meeting"),
+        ("gesture:", "sys", "Gesture"),
+    )
+    _TYPE_MS = 12          # typewriter cadence for IRA replies
+    _TYPE_CHUNK = 2        # characters per tick: keeps long replies snappy
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setReadOnly(True)
-        self.setFont(_font(10))
+        self.setFont(_font(T.BODY))
         # bound the document so long sessions never degrade into a slow QTextEdit
-        self.document().setMaximumBlockCount(600)
+        self.document().setMaximumBlockCount(1200)
+        self.document().setDocumentMargin(10)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setStyleSheet(f"""
             QTextEdit {{
                 background: rgba(16, 18, 20, 0.42);
                 color: {C.TEXT};
-                border: 1px solid rgba(255, 255, 255, 0.06);
-                border-radius: 16px;
-                padding: 8px 6px;
-                selection-background-color: rgba(0, 24, 40, 0.5);
+                border: 1px solid {C.BORDER};
+                border-radius: {R.LG}px;
+                padding: 4px 2px;
+                selection-background-color: rgba({C.BLUE_RGB}, 0.28);
             }}
-            QScrollBar:vertical {{
-                background: transparent; width: 4px; border: none;
-            }}
-            QScrollBar::handle:vertical {{
-                background: rgba(255, 255, 255, 0.12);
-                border-radius: 2px; min-height: 20px;
-            }}
-            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
-                height: 0;
-            }}
+            {_SCROLLBAR_QSS}
         """)
         self._queue: list[str] = []
-        self._typing  = False
-        self._text    = ""
-        self._pos     = 0
-        self._tag     = "sys"
-        self._msg_color = C.TEXT
-        self._ts      = ""
+        self._typing = False
+        self._text = ""
+        self._pos = 0
+        self._cell_cur = None
         self._tmr = QTimer(self)
         self._tmr.timeout.connect(self._step)
         self._sig.connect(self._enqueue)
 
+    # ── public ──────────────────────────────────────────────────────────────
     def append_log(self, text: str):
         self._sig.emit(text)
 
+    # ── queue ───────────────────────────────────────────────────────────────
     def _enqueue(self, text: str):
-        self._queue.append(text)
+        self._queue.append(str(text))
         if not self._typing:
             self._next()
+
+    @classmethod
+    def _classify(cls, text: str) -> tuple[str, str, str]:
+        tl = text.lstrip().lower()
+        for prefix, kind, caption in cls._PREFIXES:
+            if tl.startswith(prefix):
+                return kind, caption, text.lstrip()[len(prefix):].strip()
+        if "error" in tl or tl.startswith("err"):
+            return "err", "", text.strip()
+        return "sys", "", text.strip()
 
     def _next(self):
         if not self._queue:
             self._typing = False
             return
         self._typing = True
-        self._text = self._queue.pop(0)
-        self._pos = 0
-        tl = self._text.lower()
-        if   tl.startswith("you:"):    self._tag = "you"
-        elif tl.startswith("ira:"):    self._tag = "ai"
-        elif tl.startswith("file:"):   self._tag = "file"
-        elif "err" in tl:              self._tag = "err"
-        else:                          self._tag = "sys"
-
-        self._insert_bubble()
-        self._tmr.start(14)
-
-    def _insert_bubble(self):
-        from datetime import datetime
-
-        if self._tag == "you":
-            bg_col    = QColor(255, 255, 255, 13)     # ≈ rgba(255,255,255,0.05)
-            text_c    = "#EAF0F6"
-            align     = Qt.AlignmentFlag.AlignRight
-        elif self._tag == "ai":
-            bg_col    = QColor(*C.BLUE_T, 18)       # ≈ rgba(0,175,255,0.07)
-            text_c    = "#B9DCFF"
-            align     = Qt.AlignmentFlag.AlignLeft
+        kind, caption, body = self._classify(self._queue.pop(0))
+        if kind in ("you", "ai"):
+            self._insert_bubble(kind, caption, body)
         else:
-            c_map = {"file": C.BLUE, "err": "#E05555", "sys": "#8A8F96"}
-            cc = c_map.get(self._tag, "#8A8F96")
-            clean = self._escape(self._text)
-            html = (f'<div style="color:{cc};font-size:8px;padding:2px 10px;'
-                    f'text-align:center;letter-spacing:0.4px;">{clean}</div>')
-            cur = self.textCursor()
-            cur.movePosition(cur.MoveOperation.End)
-            cur.insertHtml(html + "<br>")
-            self.setTextCursor(cur)
-            self.ensureCursorVisible()
-            self._pos = len(self._text)
-            self._tmr.stop()
-            QTimer.singleShot(10, self._next)
-            return
+            self._insert_caption(kind, caption, body)
+            QTimer.singleShot(0, self._next)
 
-        self._msg_color = text_c
-        self._ts = datetime.now().strftime("%H:%M")
-
-        # Bubble = one tinted glass block. The typewriter fills it and the
-        # timestamp lands on a dim line beneath the message, in the same block,
-        # so message ordering is always correct (message → time).
+    # ── rendering ───────────────────────────────────────────────────────────
+    def _end_cursor(self):
         cur = self.textCursor()
         cur.movePosition(cur.MoveOperation.End)
-        if not self.document().isEmpty():
-            cur.insertBlock()
+        return cur
+
+    def _new_block(self, cur, align):
         bf = QTextBlockFormat()
-        bf.setBackground(QBrush(bg_col))
         bf.setAlignment(align)
-        bf.setTopMargin(7.0)
-        bf.setBottomMargin(3.0)
-        bf.setLeftMargin(8.0)
-        bf.setRightMargin(8.0)
+        bf.setTopMargin(0)
+        bf.setBottomMargin(0)
+        if self.document().isEmpty():
+            cur.setBlockFormat(bf)
+        else:
+            cur.insertBlock(bf)
+
+    def _scroll_end(self):
+        sb = self.verticalScrollBar()
+        sb.setValue(sb.maximum())
+
+    def _insert_caption(self, kind: str, caption: str, body: str):
+        colours = {"err": C.ERROR, "file": C.BLUE, "cmd": C.SECONDARY}
+        colour = colours.get(kind, C.MUTED)
+        text = f"{caption}: {body}" if caption and kind != "err" else body
+        if kind == "err" and caption:
+            text = f"{caption} \u2014 {body}" if body else caption
+
+        cur = self._end_cursor()
+        self._new_block(cur, Qt.AlignmentFlag.AlignHCenter)
+        bf = cur.blockFormat()
+        bf.setTopMargin(6)
+        bf.setBottomMargin(6)
         cur.setBlockFormat(bf)
-        # pin the message font — a fresh block otherwise inherits the previous
-        # block's (dim, 7px) timestamp format
         cf = cur.charFormat()
-        cf.setFont(QFont(self.font()))
-        cf.setForeground(QBrush(qcol(text_c)))
-        cur.setCharFormat(cf)
-        self.setTextCursor(cur)
-        self.ensureCursorVisible()
+        cf.setFont(_font(T.CAPTION))
+        cf.setForeground(QBrush(qcol(colour)))
+        cur.insertText(text, cf)
+        self._scroll_end()
 
-        self._type_pos = self.document().characterCount() - 1
+    def _insert_bubble(self, kind: str, caption: str, body: str):
+        from datetime import datetime
+        from PyQt6.QtGui import QTextTableFormat, QTextLength, QTextFrameFormat
 
-    def _escape(self, text: str) -> str:
-        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        mine = kind == "you"
+        align = Qt.AlignmentFlag.AlignRight if mine else Qt.AlignmentFlag.AlignLeft
+        cur = self._end_cursor()
+
+        # caption: "You · 14:02" / "IRA · 14:02"
+        self._new_block(cur, align)
+        bf = cur.blockFormat()
+        bf.setTopMargin(10)
+        bf.setBottomMargin(4)
+        cur.setBlockFormat(bf)
+        cf = cur.charFormat()
+        cf.setFont(_font(T.CAPTION, QFont.Weight.DemiBold, 0.3))
+        cf.setForeground(QBrush(qcol(C.SECONDARY if mine else C.BLUE)))
+        cur.insertText(caption, cf)
+        cf.setFont(_font(T.CAPTION))
+        cf.setForeground(QBrush(qcol(C.MUTED)))
+        cur.insertText("  \u00b7  " + datetime.now().strftime("%H:%M"), cf)
+
+        # bubble: a one-cell table sized to its content, aligned to its side
+        tf = QTextTableFormat()
+        tf.setBorder(0)
+        tf.setBorderStyle(QTextFrameFormat.BorderStyle.BorderStyle_None)
+        tf.setCellPadding(9)
+        tf.setCellSpacing(0)
+        tf.setMargin(0)
+        tf.setAlignment(align)
+        tf.setBackground(QBrush(qcol("#FFFFFF", 14) if mine else qcol(C.BLUE, 24)))
+        tf.setWidth(QTextLength(QTextLength.Type.VariableLength, 0))
+        table = cur.insertTable(1, 1, tf)
+        cell = table.cellAt(0, 0)
+        cell_fmt = cell.format()
+        cell_fmt.setBackground(tf.background())
+        cell.setFormat(cell_fmt)
+        self._cell_cur = cell.firstCursorPosition()
+        cbf = self._cell_cur.blockFormat()
+        cbf.setLineHeight(130, 1)   # ProportionalHeight
+        self._cell_cur.setBlockFormat(cbf)
+        self._cell_fmt = self._cell_cur.charFormat()
+        self._cell_fmt.clearBackground()
+        self._cell_fmt.setFont(_font(T.BODY))
+        self._cell_fmt.setForeground(QBrush(qcol(C.CHAT_USER if mine else "#D6ECFF")))
+
+        self._text = body
+        if mine:
+            # what the user said is already known: show it at once
+            self._cell_cur.insertText(body, self._cell_fmt)
+            self._finish_bubble()
+        else:
+            self._pos = 0
+            self._tmr.start(self._TYPE_MS)
 
     def _step(self):
         if self._pos < len(self._text):
-            ch = self._text[self._pos]
-            cur = self.textCursor()
-            cur.movePosition(cur.MoveOperation.End)
-
-            fmt = cur.charFormat()
-            fmt.setForeground(QBrush(qcol(self._msg_color)))
-            fmt.setFont(QFont(self.font()))
-            cur.insertText(ch, fmt)
-
-            self.setTextCursor(cur)
-            self.ensureCursorVisible()
-            self._pos += 1
+            chunk = self._text[self._pos:self._pos + self._TYPE_CHUNK]
+            self._cell_cur.insertText(chunk, self._cell_fmt)
+            self._pos += len(chunk)
+            self._scroll_end()
         else:
             self._tmr.stop()
-            cur = self.textCursor()
-            cur.movePosition(cur.MoveOperation.End)
+            self._finish_bubble()
 
-            # small, dim timestamp inside the bubble, beneath the message
-            f = QFont(self.font())
-            f.setPixelSize(7)
-            fmt = cur.charFormat()
-            fmt.setForeground(QBrush(qcol("#9AA0A8", 175)))
-            fmt.setFont(f)
-            cur.insertText("\n  " + self._ts, fmt)
-
-            self.setTextCursor(cur)
-            self.ensureCursorVisible()
-            QTimer.singleShot(20, self._next)
+    def _finish_bubble(self):
+        self._cell_cur = None
+        self._scroll_end()
+        QTimer.singleShot(16, self._next)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -2698,7 +3023,7 @@ class _NavButton(QPushButton):
         p.drawPixmap(14, int((H - 15) / 2), pm)
 
         p.setPen(_pen(col, 1))
-        p.setFont(_font(9, QFont.Weight.DemiBold if self._active else QFont.Weight.Normal))
+        p.setFont(_font(T.SMALL, QFont.Weight.DemiBold if self._active else QFont.Weight.Normal))
         p.drawText(QRectF(40, 0, W - 44, H),
                    Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
                    self.text())
@@ -2857,9 +3182,9 @@ class SettingsOverlay(QWidget):
         ("Mint", "#00FF88"), ("Teal", "#14E0C8"), ("Lime", "#B6FF3B"),
         ("Gold", "#FFD54A"), ("Rose", "#FF7AB6"), ("Sky", "#4FC3F7"),
     ]
-    _QUALITY = [("low", "Low — 260 particles (lightest)"),
-                ("balanced", "Balanced — 600 particles"),
-                ("high", "High — 1000 particles")]
+    _QUALITY = [("low", "Low — 450 particles (lightest)"),
+                ("balanced", "Balanced — 900 particles"),
+                ("high", "High — 1400 particles")]
     _FPS = [("saver", "Battery saver — 10 / 20 fps"),
             ("balanced", "Balanced — 15 / 30 fps"),
             ("smooth", "Smooth — 30 / 60 fps")]
@@ -2881,6 +3206,7 @@ class SettingsOverlay(QWidget):
             padding: 0 12px;
             selection-background-color: rgba({C.BLUE_RGB}, 0.35);
         }}
+        QLineEdit:hover {{ border: 1px solid rgba(255, 255, 255, 0.14); }}
         QLineEdit:focus {{ border: 1px solid rgba({C.BLUE_RGB}, 0.45); }}
     """
 
@@ -2905,13 +3231,12 @@ class SettingsOverlay(QWidget):
             padding: 0 12px;
         }}
         QComboBox:focus {{ border: 1px solid rgba({C.BLUE_RGB}, 0.45); }}
-        QComboBox::drop-down {{ border: none; width: 28px; }}
+        QComboBox:hover {{ border: 1px solid rgba(255, 255, 255, 0.14); }}
+        QComboBox::drop-down {{ border: none; width: 30px; }}
         QComboBox::down-arrow {{
-            image: none;
-            border-left: 4px solid transparent;
-            border-right: 4px solid transparent;
-            border-top: 5px solid {C.TEXT_DIM};
-            margin-right: 9px;
+            image: url("{_CHEVRON_DOWN}");
+            width: 12px; height: 12px;
+            margin-right: 10px;
         }}
         QComboBox QAbstractItemView {{
             background: #13161B;
@@ -2977,7 +3302,7 @@ class SettingsOverlay(QWidget):
         t.setStyleSheet(f"color: {C.TEXT}; background: transparent; letter-spacing: 1.2px;")
         col.addWidget(t)
         s = QLabel("Configure IRA — AI keys, models, colours, performance & profile")
-        s.setFont(_font(8))
+        s.setFont(_font(11))
         s.setStyleSheet(f"color: {C.MUTED}; background: transparent;")
         col.addWidget(s)
         brand.addLayout(col)
@@ -3041,14 +3366,14 @@ class SettingsOverlay(QWidget):
         f.setSpacing(10)
 
         self._status = QLabel("")
-        self._status.setFont(_font(8, QFont.Weight.DemiBold))
+        self._status.setFont(_font(11, QFont.Weight.DemiBold))
         self._status.setStyleSheet(f"color: {C.GREEN}; background: transparent;")
         f.addWidget(self._status)
         f.addStretch(1)
 
         discard = QPushButton("DISCARD")
         discard.setFixedHeight(32)
-        discard.setFont(_font(7, QFont.Weight.DemiBold))
+        discard.setFont(_font(10, QFont.Weight.DemiBold))
         discard.setCursor(Qt.CursorShape.PointingHandCursor)
         discard.setStyleSheet(f"""
             QPushButton {{
@@ -3063,7 +3388,7 @@ class SettingsOverlay(QWidget):
 
         save = QPushButton("SAVE CHANGES")
         save.setFixedHeight(32)
-        save.setFont(_font(7, QFont.Weight.DemiBold))
+        save.setFont(_font(10, QFont.Weight.DemiBold))
         save.setCursor(Qt.CursorShape.PointingHandCursor)
         save.setStyleSheet(f"""
             QPushButton {{
@@ -3098,12 +3423,12 @@ class SettingsOverlay(QWidget):
 
         col = QVBoxLayout(); col.setSpacing(1)
         t = QLabel(title)
-        t.setFont(_font(8, QFont.Weight.DemiBold))
+        t.setFont(_font(11, QFont.Weight.DemiBold))
         t.setStyleSheet(f"color: {C.SECONDARY}; background: transparent; letter-spacing: 0.5px;")
         col.addWidget(t)
         if subtitle:
             s = QLabel(subtitle)
-            s.setFont(_font(7))
+            s.setFont(_font(10))
             s.setWordWrap(True)
             s.setStyleSheet(f"color: {C.MUTED}; background: transparent;")
             col.addWidget(s)
@@ -3113,7 +3438,7 @@ class SettingsOverlay(QWidget):
 
     def _line(self, value="", placeholder=""):
         ed = QLineEdit(value)
-        ed.setFont(_font(10))
+        ed.setFont(_font(12))
         ed.setFixedHeight(34)
         ed.setPlaceholderText(placeholder)
         ed.setStyleSheet(self._INPUT_QSS)
@@ -3124,7 +3449,7 @@ class SettingsOverlay(QWidget):
 
     def _textarea(self, value="", placeholder="", height=86):
         te = QTextEdit(value)
-        te.setFont(_font(10))
+        te.setFont(_font(12))
         te.setFixedHeight(height)
         te.setPlaceholderText(placeholder)
         te.setStyleSheet(self._TEXT_QSS)
@@ -3132,7 +3457,7 @@ class SettingsOverlay(QWidget):
 
     def _combo(self, value="", items=None, editable=True):
         cb = QComboBox()
-        cb.setFont(_font(10))
+        cb.setFont(_font(12))
         cb.setFixedHeight(34)
         cb.setEditable(editable)
         cb.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
@@ -3152,16 +3477,8 @@ class SettingsOverlay(QWidget):
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         scroll.viewport().setAutoFillBackground(False)
-        scroll.setStyleSheet(f"""
-            QScrollArea {{ background: transparent; border: none; }}
-            QScrollBar:vertical {{ background: transparent; width: 8px; margin: 4px 0; }}
-            QScrollBar::handle:vertical {{
-                background: rgba({C.BLUE_RGB}, 0.22); border-radius: 4px; min-height: 24px;
-            }}
-            QScrollBar::handle:vertical:hover {{ background: rgba({C.BLUE_RGB}, 0.40); }}
-            QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; }}
-            QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
-        """)
+        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }"
+                             + _SCROLLBAR_QSS)
 
         body = QWidget()
         body.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -3179,7 +3496,7 @@ class SettingsOverlay(QWidget):
         t.setStyleSheet(f"color: {C.TEXT}; background: transparent; letter-spacing: 0.8px;")
         col.addWidget(t)
         s = QLabel(subtitle)
-        s.setFont(_font(8))
+        s.setFont(_font(11))
         s.setWordWrap(True)
         s.setStyleSheet(f"color: {C.MUTED}; background: transparent;")
         col.addWidget(s)
@@ -3193,7 +3510,7 @@ class SettingsOverlay(QWidget):
         b.setFixedHeight(34)
         if width:
             b.setFixedWidth(width)
-        b.setFont(_font(7, QFont.Weight.DemiBold))
+        b.setFont(_font(10, QFont.Weight.DemiBold))
         b.setCursor(Qt.CursorShape.PointingHandCursor)
         b.setStyleSheet(f"""
             QPushButton {{
@@ -3211,7 +3528,7 @@ class SettingsOverlay(QWidget):
 
     def _note(self, text: str = "") -> QLabel:
         lb = QLabel(text)
-        lb.setFont(_font(8))
+        lb.setFont(_font(10))
         lb.setWordWrap(True)
         lb.setStyleSheet(f"color: {C.MUTED}; background: transparent;")
         return lb
@@ -3224,7 +3541,7 @@ class SettingsOverlay(QWidget):
     def _choice(self, options, current) -> QComboBox:
         """Non-editable combo over (value, label) pairs; value in itemData."""
         cb = QComboBox()
-        cb.setFont(_font(10))
+        cb.setFont(_font(12))
         cb.setFixedHeight(34)
         cb.setStyleSheet(self._COMBO_QSS)
         for value, label in options:
@@ -3398,7 +3715,7 @@ class SettingsOverlay(QWidget):
         custom.clicked.connect(lambda _, w=which: self._custom_accent(w))
         row.addWidget(custom)
         hexlbl = QLabel()
-        hexlbl.setFont(_font(9, QFont.Weight.DemiBold))
+        hexlbl.setFont(_font(11, QFont.Weight.DemiBold))
         row.addWidget(hexlbl)
         row.addStretch(1)
         layout.addLayout(row)
@@ -3624,7 +3941,7 @@ class SettingsOverlay(QWidget):
         # Auto-start on boot (Mark-L)
         self._autostart_btn = QPushButton("AUTO-START: …")
         self._autostart_btn.setFixedHeight(30)
-        self._autostart_btn.setFont(_font(8, QFont.Weight.Bold))
+        self._autostart_btn.setFont(_font(11, QFont.Weight.Bold))
         self._autostart_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._autostart_btn.setStyleSheet(
             f"QPushButton {{ background: {C.PANEL2}; color: {C.TEXT_MED}; "
@@ -3639,7 +3956,7 @@ class SettingsOverlay(QWidget):
         # Re-run first-time setup (keys, Ollama, name, hobbies, personality).
         self._reset_onb_btn = QPushButton("RESET ONBOARDING")
         self._reset_onb_btn.setFixedHeight(30)
-        self._reset_onb_btn.setFont(_font(8, QFont.Weight.Bold))
+        self._reset_onb_btn.setFont(_font(11, QFont.Weight.Bold))
         self._reset_onb_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._reset_onb_btn.setStyleSheet(
             f"QPushButton {{ background: {C.PANEL2}; color: {C.TEXT_MED}; "
@@ -3723,7 +4040,7 @@ class SettingsOverlay(QWidget):
 
         test_out_btn = QPushButton("TEST OUTPUT")
         test_out_btn.setFixedHeight(32)
-        test_out_btn.setFont(_font(7, QFont.Weight.DemiBold))
+        test_out_btn.setFont(_font(10, QFont.Weight.DemiBold))
         test_out_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         test_out_btn.setStyleSheet(f"""
             QPushButton {{
@@ -3742,7 +4059,7 @@ class SettingsOverlay(QWidget):
 
         test_in_btn = QPushButton("TEST INPUT")
         test_in_btn.setFixedHeight(32)
-        test_in_btn.setFont(_font(7, QFont.Weight.DemiBold))
+        test_in_btn.setFont(_font(10, QFont.Weight.DemiBold))
         test_in_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         test_in_btn.setStyleSheet(f"""
             QPushButton {{
@@ -3789,7 +4106,7 @@ class SettingsOverlay(QWidget):
         rl.addWidget(field_box)
         btn = QPushButton("OPEN REMOTE CONTROL")
         btn.setFixedHeight(34)
-        btn.setFont(_font(8, QFont.Weight.DemiBold))
+        btn.setFont(_font(11, QFont.Weight.DemiBold))
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
         btn.setStyleSheet(f"""
             QPushButton {{
@@ -4038,8 +4355,9 @@ class SettingsOverlay(QWidget):
 # ─────────────────────────────────────────────────────────────────────────────
 
 _BTN_ICON = {
-    "STOP": "stop", "MUTE": "mic-off", "SEE SCREEN": "eye",
-    "LIVE SCREEN": "video", "GESTURES": "hand", "SNAP": "camera",
+    "Stop": "stop", "Mute": "mic-off", "See Screen": "eye",
+    "Live Screen": "video", "Gestures": "hand", "Snap": "camera",
+    "Hand Control": "hand-control",
     "System Status": "gauge", "Settings": "settings", "Browser": "globe",
     "Files": "folder", "Terminal": "terminal", "Desktop": "monitor",
     "Web Search": "search", "News": "newspaper", "Scrape": "code",
@@ -4053,7 +4371,7 @@ _BTN_ICON = {
     "Task Manager": "list", "Expenses": "wallet", "Reminder": "bell",
     "Scheduler": "clock", "Briefing": "sunrise", "Meeting": "users",
     "Code Helper": "code", "Dev Agent": "bot", "Code Engine": "terminal",
-    "Flights": "plane", "Games": "music", "Analyze": "pie",
+    "Flights": "plane", "Games": "gamepad", "Analyze": "pie",
     "Smart Home": "home", "Self Check": "check", "Provider Status": "server",
 }
 
@@ -4317,7 +4635,7 @@ class MainWindow(QMainWindow):
         cards = QHBoxLayout(); cards.setSpacing(8)
         self._header_cards = {}
         for icon, label, value in [
-            ("sparkles", "AI MODEL", "G · Gemini"),
+            ("sparkles", "AI MODEL", "Gemini"),
             ("zap",      "LATENCY",  "12ms"),
             ("database", "CONTEXT",  "2.1GB"),
             ("waveform", "VOICE",    "Iris"),
@@ -4469,7 +4787,8 @@ class MainWindow(QMainWindow):
                           color: str = None, bg: str = None) -> QPushButton:
         if color is None:
             color = C.BLUE
-        btn = _IconButton(text, _BTN_ICON.get(text, "circle"), color=color, fixed_h=28)
+        btn = _IconButton(text, _BTN_ICON.get(text, "circle"), color=color, fixed_h=30)
+        btn.setToolTip(command if not command.startswith("[") else text)
         btn.clicked.connect(lambda: self._on_feature_command(command))
         return btn
 
@@ -4548,14 +4867,15 @@ class MainWindow(QMainWindow):
                 self._snap_button = None
 
     def _add_btn_group(self, layout, title: str, color: str, buttons: list):
-        hdr = QLabel(title)
-        hdr.setFont(_font(8, QFont.Weight.DemiBold))
-        hdr.setStyleSheet(f"color: {C.MUTED}; background: transparent;"
-                          f" padding: 10px 6px 3px 6px; letter-spacing: 0.8px;")
+        hdr = QLabel(title.upper())
+        hdr.setFont(_font(T.MICRO, QFont.Weight.DemiBold, 1.2))
+        hdr.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;"
+                          f" padding: {S.LG}px 10px {S.XS}px 10px;")
         layout.addWidget(hdr)
         for text, command in buttons:
-            layout.addWidget(self._make_feature_btn(text, command, color))
-        layout.addSpacing(2)
+            btn = self._make_feature_btn(text, command, C.SECONDARY)
+            btn.set_icon_color(color)
+            layout.addWidget(btn)
 
     def _build_left_panel(self) -> QWidget:
         w = QWidget()
@@ -4571,36 +4891,26 @@ class MainWindow(QMainWindow):
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        scroll.setStyleSheet(f"""
-            QScrollArea {{ background: transparent; border: none; }}
-            QScrollBar:vertical {{
-                background: transparent; width: 3px; border: none;
-            }}
-            QScrollBar::handle:vertical {{
-                background: rgba({C.BLUE_RGB}, 0.18); border-radius: 2px; min-height: 12px;
-            }}
-            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
-                height: 0; border: none;
-            }}
-        """)
+        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }"
+                             + _SCROLLBAR_QSS)
 
         btn_container = QWidget()
         btn_container.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         btn_lay = QVBoxLayout(btn_container)
-        btn_lay.setContentsMargins(2, 2, 2, 4)
-        btn_lay.setSpacing(2)
+        btn_lay.setContentsMargins(0, 0, 8, 4)
+        btn_lay.setSpacing(1)
 
-        self._add_btn_group(btn_lay, "CONTROLS", C.ERROR, [
-            ("STOP", "[STOP]"),
-            ("MUTE", "[TOGGLE_MUTE]"),
-            ("SEE SCREEN", "Use screen_process to look at my screen and tell me what you see"),
-            ("LIVE SCREEN", "[LIVE_SCREEN]"),
-            ("GESTURES", "[TOGGLE_GESTURE]"),
-            ("SNAP", "[SCREEN_CAPTURE]"),
-            ("HAND CONTROL", "[HAND_CONTROL]"),
+        # STOP lives once, pinned at the bottom of the sidebar.
+        self._add_btn_group(btn_lay, "Controls", C.BLUE, [
+            ("Mute", "[TOGGLE_MUTE]"),
+            ("See Screen", "Use screen_process to look at my screen and tell me what you see"),
+            ("Live Screen", "[LIVE_SCREEN]"),
+            ("Gestures", "[TOGGLE_GESTURE]"),
+            ("Snap", "[SCREEN_CAPTURE]"),
+            ("Hand Control", "[HAND_CONTROL]"),
         ])
 
-        self._add_btn_group(btn_lay, "SYSTEM", C.PRI, [
+        self._add_btn_group(btn_lay, "System", C.BLUE, [
             ("System Status", "Check system status"),
             ("Settings", "Open computer settings"),
             ("Browser", "Open browser"),
@@ -4609,7 +4919,7 @@ class MainWindow(QMainWindow):
             ("Desktop", "Manage desktop"),
         ])
 
-        self._add_btn_group(btn_lay, "SEARCH", C.SEC, [
+        self._add_btn_group(btn_lay, "Search", C.BLUE, [
             ("Web Search", "Search the web"),
             ("News", "Search the web for latest news"),
             ("Scrape", "Scrape a website"),
@@ -4617,7 +4927,7 @@ class MainWindow(QMainWindow):
             ("YouTube", "Open YouTube"),
         ])
 
-        self._add_btn_group(btn_lay, "COMMS", C.PRI, [
+        self._add_btn_group(btn_lay, "Comms", C.BLUE, [
             ("Send Message", "Send a message"),
             ("Read Gmail", "Check my email"),
             ("Telegram", "Send a Telegram message"),
@@ -4625,7 +4935,7 @@ class MainWindow(QMainWindow):
             ("Slack", "Send a Slack message"),
         ])
 
-        self._add_btn_group(btn_lay, "CREATE", C.PRI, [
+        self._add_btn_group(btn_lay, "Create", C.BLUE, [
             ("Write", "Write content"),
             ("Images", "Generate an image"),
             ("Word Doc", "Create a Word document"),
@@ -4636,7 +4946,7 @@ class MainWindow(QMainWindow):
             ("Website", "Build a website"),
         ])
 
-        self._add_btn_group(btn_lay, "TASKS", C.SEC, [
+        self._add_btn_group(btn_lay, "Tasks", C.BLUE, [
             ("Task Manager", "Show my tasks"),
             ("Expenses", "Track expenses"),
             ("Reminder", "Set a reminder"),
@@ -4645,13 +4955,13 @@ class MainWindow(QMainWindow):
             ("Meeting", "Start meeting mode"),
         ])
 
-        self._add_btn_group(btn_lay, "DEV", C.PRI, [
+        self._add_btn_group(btn_lay, "Dev", C.BLUE, [
             ("Code Helper", "Help me with code"),
             ("Dev Agent", "Build a project"),
             ("Code Engine", "Use Code Engine"),
         ])
 
-        self._add_btn_group(btn_lay, "MORE", C.TEXT_MED, [
+        self._add_btn_group(btn_lay, "More", C.BLUE, [
             ("Flights", "Search for flights"),
             ("Games", "Update games"),
             ("Analyze", "Analyze a folder"),
@@ -4668,10 +4978,11 @@ class MainWindow(QMainWindow):
         bottom = QWidget()
         bottom.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         btm_lay = QVBoxLayout(bottom)
-        btm_lay.setContentsMargins(0, 4, 0, 8)
+        btm_lay.setContentsMargins(0, S.SM, 8, S.MD)
         btm_lay.setSpacing(0)
 
-        self._interrupt_btn = _IconButton("STOP", "stop", color=C.ERROR, fixed_h=30)
+        self._interrupt_btn = _IconButton("Stop IRA", "stop", color=C.ERROR, fixed_h=34)
+        self._interrupt_btn.setToolTip("Interrupt whatever IRA is saying or doing")
         self._interrupt_btn.clicked.connect(self._on_interrupt)
         btm_lay.addWidget(self._interrupt_btn)
 
@@ -4687,18 +4998,21 @@ class MainWindow(QMainWindow):
         lay.setSpacing(8)
 
         def _sec(txt, icon=None):
-            h = QHBoxLayout(); h.setSpacing(6)
+            h = QHBoxLayout(); h.setSpacing(S.SM)
+            h.setContentsMargins(4, S.XS, 4, 0)
             if icon:
-                pm = icon_pm(icon, C.MUTED, 10)
-                _icon = QLabel(); _icon.setPixmap(pm); _icon.setFixedWidth(12)
+                pm = icon_pm(icon, C.TEXT_DIM, 12)
+                _icon = QLabel(); _icon.setPixmap(pm); _icon.setFixedWidth(14)
+                _icon.setStyleSheet("background: transparent;")
                 h.addWidget(_icon)
-            l = QLabel(txt)
-            l.setFont(_font(8, QFont.Weight.DemiBold))
-            l.setStyleSheet(f"color: {C.MUTED}; background: transparent;"
-                            f" letter-spacing: 1.2px; padding: 0 2px;")
+            l = QLabel(txt.upper())
+            l.setFont(_font(T.MICRO, QFont.Weight.DemiBold, 1.2))
+            l.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
             h.addWidget(l)
             h.addStretch()
             row_w = QWidget(); row_w.setLayout(h)
+            row_w.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+            row_w.setStyleSheet("background: transparent;")
             return row_w
 
         self._log = LogWidget()
@@ -4723,8 +5037,8 @@ class MainWindow(QMainWindow):
         lay.addWidget(self._drop_zone)
 
         self._file_hint = QLabel("No file loaded")
-        self._file_hint.setFont(_font(8))
-        self._file_hint.setStyleSheet(f"color: {C.MUTED}; background: transparent; padding: 0 4px;")
+        self._file_hint.setFont(_font(T.CAPTION))
+        self._file_hint.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent; padding: 0 4px;")
         self._file_hint.setWordWrap(True)
         lay.addWidget(self._file_hint)
 
@@ -4736,19 +5050,22 @@ class MainWindow(QMainWindow):
         lay.addWidget(_sec("COMMAND INPUT", "terminal"))
         lay.addLayout(self._build_input_row())
 
-        self._mute_btn = _IconButton("MICROPHONE ACTIVE", "mic",
-                                     color=C.GREEN, fixed_h=30)
+        lay.addSpacing(S.XS)
+        self._mute_btn = _IconButton("Microphone", "mic",
+                                     color=C.SECONDARY, fixed_h=32)
         self._mute_btn.clicked.connect(self._toggle_mute)
         self._style_mute_btn()
         lay.addWidget(self._mute_btn)
 
-        screen_btn = _IconButton("SEE SCREEN", "eye", color=C.BLUE, fixed_h=30)
+        screen_btn = _IconButton("See my screen", "eye", color=C.SECONDARY, fixed_h=32)
+        screen_btn.set_icon_color(C.BLUE)
+        screen_btn.setToolTip("Hide IRA, capture the screen and describe it")
         screen_btn.clicked.connect(self._on_see_screen)
         lay.addWidget(screen_btn)
 
         # Mouse control safety switch: off at every launch; Ctrl+Shift+M flips it.
-        self._mouse_btn = _IconButton("COMPUTER CONTROL OFF", "mouse-pointer",
-                                      color=C.TEXT_DIM, fixed_h=30)
+        self._mouse_btn = _IconButton("Computer control", "mouse-pointer",
+                                      color=C.SECONDARY, fixed_h=32)
         self._mouse_btn.setToolTip("Let IRA click, type and scroll on your PC (Ctrl+Shift+M). "
                                    "Esc stops a running task; slam the cursor into a screen "
                                    "corner to stop everything instantly.")
@@ -4775,7 +5092,9 @@ class MainWindow(QMainWindow):
             print(f"[UI] Task agent unavailable: {e}")
         self._style_mouse_btn()
 
-        fs_btn = _IconButton("FULLSCREEN  [F11]", "maximize", color=C.TEXT_DIM, fixed_h=26)
+        fs_btn = _IconButton("Fullscreen", "maximize", color=C.SECONDARY, fixed_h=32)
+        fs_btn.set_icon_color(C.MUTED)
+        fs_btn.set_badge("F11", C.MUTED)
         fs_btn.clicked.connect(self._toggle_fullscreen)
         lay.addWidget(fs_btn)
 
@@ -4853,8 +5172,9 @@ class MainWindow(QMainWindow):
         row = QHBoxLayout(); row.setSpacing(6)
         self._input = QLineEdit()
         self._input.setPlaceholderText("Type a command or question…")
-        self._input.setFont(_font(10))
-        self._input.setFixedHeight(32)
+        self._input.setFont(_font(T.BODY))
+        self._input.setFixedHeight(36)
+        self._input.setAccessibleName("Command input")
         ph = self._input.palette()
         ph.setColor(QPalette.ColorRole.PlaceholderText, qcol(C.MUTED, 200))
         self._input.setPalette(ph)
@@ -4862,11 +5182,12 @@ class MainWindow(QMainWindow):
             QLineEdit {{
                 background: rgba(16, 18, 20, 0.55);
                 color: {C.TEXT};
-                border: 1px solid rgba(255, 255, 255, 0.07);
-                border-radius: 11px;
+                border: 1px solid rgba(255, 255, 255, 0.08);
+                border-radius: {R.MD}px;
                 padding: 2px 12px;
                 selection-background-color: rgba({C.BLUE_RGB}, 0.35);
             }}
+            QLineEdit:hover {{ border: 1px solid rgba(255, 255, 255, 0.14); }}
             QLineEdit:focus {{
                 background: rgba(16, 18, 20, 0.78);
                 border: 1px solid rgba({C.BLUE_RGB}, 0.55);
@@ -4875,7 +5196,9 @@ class MainWindow(QMainWindow):
         self._input.returnPressed.connect(self._send)
         row.addWidget(self._input)
 
-        send = _IconButton("", "arrow-right", color=C.TEXT_MED, fixed_h=32, square=True)
+        send = _IconButton("", "arrow-right", color=C.TEXT_MED, fixed_h=36, square=True)
+        send.setAccessibleName("Send")
+        send.setToolTip("Send (Enter)")
         send.clicked.connect(self._send)
         row.addWidget(send)
         return row
@@ -5125,24 +5448,32 @@ class MainWindow(QMainWindow):
             on = False
         task = getattr(self, "_task_status", "")
         if on and task:
-            label = task if len(task) <= 44 else task[:43] + "…"
-            btn.set_text(f"{label}  [Esc stops]")
-            btn.set_color(C.WARN)
+            btn.set_text(task)          # elided to fit by the button
+            btn.set_color(C.TEXT)
+            btn.set_icon_color(C.WARN)
+            btn.set_badge("Esc stops", C.WARN)
             btn.setToolTip(task)
         elif on:
-            btn.set_text("COMPUTER CONTROL ON")
-            btn.set_color(C.WARN)
+            btn.set_text("Computer control")
+            btn.set_color(C.TEXT)
+            btn.set_icon_color(C.WARN)
+            btn.set_badge("On", C.WARN)
         else:
-            btn.set_text("COMPUTER CONTROL OFF")
-            btn.set_color(C.TEXT_DIM)
+            btn.set_text("Computer control")
+            btn.set_color(C.SECONDARY)
+            btn.set_icon_color(C.MUTED)
+            btn.set_badge("Off", C.MUTED)
 
     def _style_mute_btn(self):
         if self._muted:
-            self._mute_btn.set_text("MICROPHONE MUTED")
-            self._mute_btn.set_color(C.ERROR)
+            self._mute_btn._icon = "mic-off"
+            self._mute_btn.set_icon_color(C.ERROR)
+            self._mute_btn.set_badge("Muted", C.ERROR)
         else:
-            self._mute_btn.set_text("MICROPHONE ACTIVE")
-            self._mute_btn.set_color(C.GREEN)
+            self._mute_btn._icon = "mic"
+            self._mute_btn.set_icon_color(C.GREEN)
+            self._mute_btn.set_badge("Listening", C.GREEN)
+        self._mute_btn.setToolTip("Mute or unmute the microphone (F4)")
 
     def _send(self):
         txt = self._input.text().strip()
@@ -5163,13 +5494,13 @@ class MainWindow(QMainWindow):
     def _apply_ai_provider(self, provider: str):
         name = (provider or "").strip().lower()
         if name in {"gemini", "google", "google gemini"}:
-            value = "G · Gemini"
+            value = "Gemini"
         elif name in {"xkiro", "xkıro"}:
-            value = "X · Xkiro"
+            value = "Xkiro"
         elif name in {"local_gguf", "local", "llama", "llama.cpp"}:
-            value = "L · Local"
+            value = "Local model"
         elif name:
-            value = f"{name[:1].upper()} · {name.title()}"
+            value = name.replace("_", " ").title()
         else:
             value = "—"
         card = getattr(self, "_header_cards", {}).get("AI MODEL")

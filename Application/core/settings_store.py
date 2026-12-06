@@ -287,7 +287,7 @@ UI_DEFAULTS = {
     "hud_fps":       "balanced",  # saver | balanced | smooth -> frame interval
 }
 
-HUD_PARTICLES = {"low": 260, "balanced": 600, "high": 1000}
+HUD_PARTICLES = {"low": 450, "balanced": 900, "high": 1400}
 # (idle ms, active ms) frame intervals for the centre HUD.
 HUD_INTERVALS = {"saver": (100, 50), "balanced": (66, 33), "smooth": (33, 16)}
 
