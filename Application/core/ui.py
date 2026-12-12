@@ -497,6 +497,12 @@ _ICON_SVG: dict[str, str] = {
     "shield":      '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
     "speaker":     '<path d="M12 2a3 3 0 0 1 3 3v7a3 3 0 0 1-6 0V5a3 3 0 0 1 3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/>',
     "volume-2":    '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/>',
+    "volume-x":    '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" x2="16" y1="9" y2="15"/><line x1="16" x2="22" y1="9" y2="15"/>',
+    "play":        '<polygon points="6 3 20 12 6 21 6 3"/>',
+    "keyboard":    '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="M6 8h.01"/><path d="M10 8h.01"/>'
+                   '<path d="M14 8h.01"/><path d="M18 8h.01"/><path d="M8 12h.01"/><path d="M12 12h.01"/>'
+                   '<path d="M16 12h.01"/><path d="M7 16h10"/>',
+    "pause":       '<rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/>',
     "user":        '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
     "fan":         '<path d="M10.827 16.379a6.082 6.082 0 0 1-8.618-7.002l5.412 1.45a6.082 6.082 0 0 1 7.002-8.618l-1.45 5.412a6.082 6.082 0 0 1 8.618 7.002l-5.412-1.45a6.082 6.082 0 0 1-7.002 8.618l1.45-5.412Z"/><path d="M12 12v.01"/>',
     "plug":        '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
@@ -4038,6 +4044,14 @@ class SettingsOverlay(QWidget):
         bl.addWidget(QLabel("Automatic"))
         lay.addWidget(box)
 
+        from core import push_to_talk
+        box, bl = self._make_field("keyboard", "PUSH-TO-TALK",
+                                   "Hold this key to talk; the microphone stays closed otherwise. Works in any app.")
+        self._ptt_key = self._choice([(k, name) for k, (name, _codes) in push_to_talk.KEYS.items()],
+                                     push_to_talk.saved_key())
+        bl.addWidget(self._ptt_key)
+        lay.addWidget(box)
+
         # Test buttons
         test_box = QWidget()
         test_box.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -4204,6 +4218,8 @@ class SettingsOverlay(QWidget):
             v = self._audio_input.currentText().strip()
             if v:
                 out["audio_input_device"] = v
+        if hasattr(self, '_ptt_key'):
+            out["push_to_talk"] = self._ptt_key.currentData() or "off"
         return out
 
     def _save(self):
@@ -4242,6 +4258,9 @@ class SettingsOverlay(QWidget):
                 cfg_path.write_text(_json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
             except Exception as e:
                 print(f"[Audio] Failed to save device config: {e}")
+            if "push_to_talk" in audio:
+                from core import push_to_talk
+                push_to_talk.configure(audio["push_to_talk"])
 
         errs = r1["errors"] + r2["errors"] + r3["errors"]
         if errs:
@@ -4309,6 +4328,8 @@ class SettingsOverlay(QWidget):
                 cfg = _json.loads(cfg_path.read_text(encoding="utf-8"))
                 out_dev = cfg.get("audio_output_device", "")
                 in_dev = cfg.get("audio_input_device", "")
+                if hasattr(self, '_ptt_key'):
+                    self._select_data(self._ptt_key, cfg.get("push_to_talk", "off"))
                 if out_dev and hasattr(self, '_audio_output'):
                     idx = self._audio_output.findText(out_dev, Qt.MatchFlag.MatchFixedString)
                     if idx >= 0:
