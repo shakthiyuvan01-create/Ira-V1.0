@@ -81,7 +81,7 @@ from actions.weather_report    import weather_action
 from actions.send_message      import send_message
 from actions.reminder          import reminder
 from actions.computer_settings import computer_settings
-from core import push_to_talk
+from core import pronunciation, push_to_talk
 from actions.youtube_video     import youtube_video
 from actions.desktop           import desktop_control
 from actions.browser_control   import browser_control
@@ -660,7 +660,8 @@ TOOL_DECLARATIONS = [
     {
         "name": "computer_settings",
         "description": (
-            "Controls the computer: volume, brightness, window management, keyboard shortcuts, "
+            "Controls the computer: volume, mute/unmute, media playback for whatever is playing "
+            "(play/pause, next/previous track, stop), brightness, window management, keyboard shortcuts, "
             "typing text on screen, closing apps, fullscreen, dark mode, WiFi, restart, shutdown, "
             "scrolling, tab management, zoom, screenshots, lock screen, refresh/reload page. "
             "Use for ANY single computer control command."
@@ -668,9 +669,14 @@ TOOL_DECLARATIONS = [
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action":      {"type": "STRING", "description": "The action to perform"},
+                "action":      {"type": "STRING", "description": (
+                    "The action to perform, e.g. volume_up | volume_down | volume_set | mute | unmute | "
+                    "toggle_mute | play_pause | next_track | previous_track | stop_media | "
+                    "brightness_up | brightness_down | full_screen | lock_screen | screenshot")},
                 "description": {"type": "STRING", "description": "Natural language description of what to do"},
-                "value":       {"type": "STRING", "description": "Optional value: volume level, text to type, etc."}
+                "value":       {"type": "STRING", "description": (
+                    "Optional value: volume level 0-100 for volume_set, how many points for "
+                    "volume_up/volume_down, text to type, etc.")}
             },
             "required": []
         }
@@ -1380,9 +1386,10 @@ from actions.design_3d import TOOL as _DESIGN_3D_TOOL
 from actions.knowledge_galaxy import TOOL as _KNOWLEDGE_GALAXY_TOOL
 from actions.food_nutrition import TOOL as _FOOD_NUTRITION_TOOL
 from actions.folder_organizer import TOOL as _FOLDER_ORGANIZER_TOOL
+from actions.pronunciation import TOOL as _PRONUNCIATION_TOOL
 _HANDLER_TOOLS = {t["name"]: t for t in (_SCREEN_AGENT_TOOL, _APP_CONTROL_TOOL, _PROJECT_CHECK_TOOL,
                                          _DESIGN_3D_TOOL, _FOOD_NUTRITION_TOOL, _FOLDER_ORGANIZER_TOOL,
-                                         _KNOWLEDGE_GALAXY_TOOL)}
+                                         _KNOWLEDGE_GALAXY_TOOL, _PRONUNCIATION_TOOL)}
 
 try:
     # HTTPS that also trusts certifi's roots, so a Windows certificate store that
@@ -1808,7 +1815,8 @@ class JarvisLive:
         spoken = re.sub(r"(?:\.\s*){2,}", ". ", spoken)
         spoken = re.sub(r"\s+([,.;!?])", r"\1", spoken)
         spoken = re.sub(r"([,;:])(?=\S)", r"\1 ", spoken)
-        return re.sub(r"\s{2,}", " ", spoken).strip(" .\t\r\n")
+        spoken = re.sub(r"\s{2,}", " ", spoken).strip(" .\t\r\n")
+        return pronunciation.apply(spoken)
 
     def _speech_cancelled(self, generation: int, token: int | None = None) -> bool:
         """True once STOP, barge-in or shutdown has cancelled this utterance."""
