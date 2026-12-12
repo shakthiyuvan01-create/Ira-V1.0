@@ -80,3 +80,14 @@ def test_sound_actions_and_amounts():
     assert cs.ACTION_MAP["toggle_mute"] is cs.volume_toggle_mute
     assert cs._detect_action("next song")["action"] == "next_track"
     assert cs._detect_action("sound on")["action"] == "unmute"
+
+
+def test_video_time_parsing_and_local_files(tmp_path):
+    vp = pytest.importorskip("actions.video_player")
+    assert vp._seconds("1:20") == 80 and vp._seconds("2 minutes") == 120
+    assert vp._seconds("1m30s") == 90 and vp._seconds("soon") is None
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"\0")
+    assert vp._as_local_file(str(clip)) == clip
+    assert vp._as_local_file(str(tmp_path / "missing.mp4")) is None
+    assert "No video" in vp.video_player({"action": "pause"})

@@ -1387,9 +1387,11 @@ from actions.knowledge_galaxy import TOOL as _KNOWLEDGE_GALAXY_TOOL
 from actions.food_nutrition import TOOL as _FOOD_NUTRITION_TOOL
 from actions.folder_organizer import TOOL as _FOLDER_ORGANIZER_TOOL
 from actions.pronunciation import TOOL as _PRONUNCIATION_TOOL
+from actions.video_player import TOOL as _VIDEO_PLAYER_TOOL
 _HANDLER_TOOLS = {t["name"]: t for t in (_SCREEN_AGENT_TOOL, _APP_CONTROL_TOOL, _PROJECT_CHECK_TOOL,
                                          _DESIGN_3D_TOOL, _FOOD_NUTRITION_TOOL, _FOLDER_ORGANIZER_TOOL,
-                                         _KNOWLEDGE_GALAXY_TOOL, _PRONUNCIATION_TOOL)}
+                                         _KNOWLEDGE_GALAXY_TOOL, _PRONUNCIATION_TOOL,
+                                         _VIDEO_PLAYER_TOOL)}
 
 try:
     # HTTPS that also trusts certifi's roots, so a Windows certificate store that

@@ -44,6 +44,7 @@ reportlab
 edge-tts
 miniaudio
 PyQt6-WebEngine
+yt-dlp                       # video_player: turns a YouTube link or search into a playable stream
 tinytuya
 openwakeword
 kokoro>=0.9
