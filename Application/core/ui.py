@@ -4031,6 +4031,14 @@ class SettingsOverlay(QWidget):
         bl.addWidget(QLabel("Automatic"))
         lay.addWidget(box)
 
+        from core import push_to_talk
+        box, bl = self._make_field("mic", "PUSH-TO-TALK",
+                                   "Hold this key to talk; the microphone stays closed otherwise. Works in any app.")
+        self._ptt_key = self._choice([(k, name) for k, (name, _codes) in push_to_talk.KEYS.items()],
+                                     push_to_talk.saved_key())
+        bl.addWidget(self._ptt_key)
+        lay.addWidget(box)
+
         # Test buttons
         test_box = QWidget()
         test_box.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -4197,6 +4205,8 @@ class SettingsOverlay(QWidget):
             v = self._audio_input.currentText().strip()
             if v:
                 out["audio_input_device"] = v
+        if hasattr(self, '_ptt_key'):
+            out["push_to_talk"] = self._ptt_key.currentData() or "off"
         return out
 
     def _save(self):
@@ -4235,6 +4245,9 @@ class SettingsOverlay(QWidget):
                 cfg_path.write_text(_json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
             except Exception as e:
                 print(f"[Audio] Failed to save device config: {e}")
+            if "push_to_talk" in audio:
+                from core import push_to_talk
+                push_to_talk.configure(audio["push_to_talk"])
 
         errs = r1["errors"] + r2["errors"] + r3["errors"]
         if errs:
@@ -4302,6 +4315,8 @@ class SettingsOverlay(QWidget):
                 cfg = _json.loads(cfg_path.read_text(encoding="utf-8"))
                 out_dev = cfg.get("audio_output_device", "")
                 in_dev = cfg.get("audio_input_device", "")
+                if hasattr(self, '_ptt_key'):
+                    self._select_data(self._ptt_key, cfg.get("push_to_talk", "off"))
                 if out_dev and hasattr(self, '_audio_output'):
                     idx = self._audio_output.findText(out_dev, Qt.MatchFlag.MatchFixedString)
                     if idx >= 0:

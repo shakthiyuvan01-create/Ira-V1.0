@@ -81,6 +81,7 @@ from actions.weather_report    import weather_action
 from actions.send_message      import send_message
 from actions.reminder          import reminder
 from actions.computer_settings import computer_settings
+from core import push_to_talk
 from actions.youtube_video     import youtube_video
 from actions.desktop           import desktop_control
 from actions.browser_control   import browser_control
@@ -4412,6 +4413,23 @@ class JarvisLive:
         """Stream the Windows default microphone to Gemini transcription."""
         from core.audio_devices import MicStream
 
+        live_session: dict = {}
+
+        def on_talk_key(held: bool) -> None:
+            # Releasing the push-to-talk key closes the microphone mid-stream;
+            # tell the transcriber the utterance is over instead of letting it
+            # wait for silence that will never arrive.
+            session, loop = live_session.get("session"), live_session.get("loop")
+            if held or session is None or loop is None:
+                return
+            try:
+                asyncio.run_coroutine_threadsafe(
+                    session.send_realtime_input(audio_stream_end=True), loop)
+            except Exception as e:
+                print(f"[PushToTalk] could not end the utterance: {e}")
+
+        push_to_talk.on_change(on_talk_key)
+
         while True:
             mic = None
             sender = None
@@ -4427,6 +4445,8 @@ class JarvisLive:
             def mic_open_to_user() -> bool:
                 """Send audio for transcription unless it would only be IRA's own voice."""
                 if self.ui.muted or self._closing:
+                    return False
+                if not push_to_talk.mic_allowed():
                     return False
                 if not self._is_speaking:
                     return True
@@ -4446,6 +4466,8 @@ class JarvisLive:
 
             def on_audio(frame, _frames, _time_info, _status) -> None:
                 if self.ui.muted or self._closing:
+                    return
+                if not push_to_talk.mic_allowed():
                     return
                 try:
                     event = vad.process(frame, echo_ref=_tts.recent_output_rms())
@@ -4508,6 +4530,7 @@ class JarvisLive:
                     )
                     mic.start()
                     self._mic_stream = mic
+                    live_session.update(session=session, loop=loop)
                     self.ui.write_log(
                         "SYS: Gemini microphone connected; listening on the Windows default input."
                     )
@@ -4546,6 +4569,7 @@ class JarvisLive:
                 if mic:
                     mic.stop()
                 self._mic_stream = None
+                live_session.clear()
 
 
     # ── main loop (text chat + neural voice) ────────────────────────────────────
@@ -4574,6 +4598,10 @@ class JarvisLive:
         self._routine_engine = attach_routines(self)
         self._routine_ready = True
         session_started(awake=True)
+
+        ptt_note = push_to_talk.start()
+        if ptt_note:
+            self.ui.write_log(ptt_note)
 
         # The microphone uses the OS default input and only streams while
         # unmuted. Gemini's transcription is handed to the existing chat path.
