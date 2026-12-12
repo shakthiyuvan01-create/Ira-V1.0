@@ -25,6 +25,7 @@ comtypes; sys_platform == "win32"
 pycaw; sys_platform == "win32"
 win10toast; sys_platform == "win32"
 pywinauto; sys_platform == "win32"
+pywin32; sys_platform == "win32"   # Windows voice (SAPI), the last speech fallback
 qrcode[pil]
 PyQt6
 discord.py
