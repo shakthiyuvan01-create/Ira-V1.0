@@ -146,7 +146,7 @@
     <li>Move the extracted folder into <strong>Documents</strong> and rename it to just <code>IRA</code>.</li>
   </ol>
   <figure><img src="assets/steps/extract-zip.svg" alt="Right-click menu on the ZIP file with Extract All highlighted" loading="lazy" width="640" height="400"><figcaption>Right-click the ZIP → Extract All.</figcaption></figure>
-  <div class="callout tip"><strong>Good place:</strong> <code>C:\Users\YourName\Documents\IRA</code>. Inside it you should see folders called <code>Application</code> and <code>Branding</code>, and a file called <code>Launch IRA (debug).bat</code>. If you see only one folder inside, open it: that's the real IRA folder.</div>
+  <div class="callout tip"><strong>Good place:</strong> <code>C:\Users\YourName\Documents\IRA</code>. Inside it you should see <code>Setup IRA</code>, <code>Launch IRA</code> and <code>Install Shortcut</code>, and a folder called <code>Application</code>. If you see only one folder inside, open it: that's the real IRA folder.</div>
   <label class="done-check"><input type="checkbox" data-done="2"> I finished this step</label>
 </section>
 
@@ -155,19 +155,21 @@
   <h3 class="easy">The easy way: one double-click</h3>
   <ol class="do">
     <li>Open your <code>IRA</code> folder and <strong>double-click</strong> <code>Setup IRA.bat</code>.</li>
-    <li>A black window opens and installs everything IRA needs, then puts an <strong>IRA icon on your desktop</strong>. Lots of text scrolling past is normal.</li>
+    <li>A black window opens and installs everything IRA needs, downloads IRA's offline voice (about 330 MB, with a progress bar), then puts an <strong>IRA icon on your desktop</strong>. Lots of text scrolling past is normal.</li>
     <li>Wait until it says <strong>Setup finished!</strong>, then press any key to close it.</li>
   </ol>
   <figure><img src="assets/steps/pip-install.svg" alt="Setup window installing IRA's packages" loading="lazy" width="640" height="260"><figcaption>Takes 5–15 minutes. Wait for <em>Setup finished!</em></figcaption></figure>
   <div class="callout warn">Windows says <strong>"Part of this app has been blocked"</strong> or <strong>Smart App Control</strong> blocked <code>Setup IRA.bat</code>? There's no Run anyway button for this one. See <a href="#sac">Smart App Control blocked IRA</a>.</div>
   <div class="callout tip">If it says <strong>Python was not found</strong>, go back to step 1 and make sure you ticked "Add python.exe to PATH". If it says <strong>Some packages failed</strong>, check your internet and double-click <code>Setup IRA.bat</code> again; it carries on from where it stopped.</div>
+  <div class="callout tip">If the <strong>voice download</strong> didn't finish, setup still completes. IRA downloads the voice during first-run setup, with a progress bar at the top of the welcome window. The offline voice needs Python 3.10 to 3.12. On Python 3.13, IRA uses its online voice instead.</div>
   <details class="explain">
     <summary>Prefer typing commands? (the manual way)</summary>
     <p>Open the <code>IRA</code> folder, click the <strong>address bar</strong> at the top, type <code>powershell</code> and press <kbd>Enter</kbd>. Then paste these one at a time:</p>
     <pre><code>py -3.11 -m venv Runtime\.venv
 Runtime\.venv\Scripts\python.exe -m pip install --upgrade pip
 Runtime\.venv\Scripts\python.exe -m pip install -r Application\requirements.txt
-Runtime\.venv\Scripts\python.exe -m playwright install chromium</code></pre>
+Runtime\.venv\Scripts\python.exe -m playwright install chromium
+Runtime\.venv\Scripts\python.exe Application\core\kokoro_setup.py</code></pre>
   </details>
   <label class="done-check"><input type="checkbox" data-done="3"> I finished this step</label>
 </section>
@@ -218,12 +220,12 @@ Runtime\.venv\Scripts\python.exe -m playwright install chromium</code></pre>
 <section class="step" id="step-7" data-step="7">
   <div class="step-head"><span class="num">7</span><div><h2>Launch IRA</h2><p class="meta">⏱ 1 minute · the exciting part</p></div></div>
   <ol class="do">
-    <li>Open your <code>IRA</code> folder and <strong>double-click</strong> <code>Launch IRA (debug).bat</code>.</li>
+    <li>Double-click the <strong>IRA icon</strong> on your desktop, or open your <code>IRA</code> folder and <strong>double-click</strong> <code>Launch IRA</code>.</li>
     <li>A black window opens. <strong>Leave it open</strong>: it shows any errors. The first start takes about a minute.</li>
     <li>If Windows asks to allow the <strong>microphone</strong> or shows "Windows protected your PC", click <strong>Allow</strong> / <strong>More info → Run anyway</strong>.</li>
   </ol>
-  <figure><img src="assets/steps/launch-ira.svg" alt="IRA folder with 'Launch IRA (debug).bat' highlighted and a black window saying IRA is ready" loading="lazy" width="640" height="400"><figcaption>Double-click "Launch IRA (debug).bat".</figcaption></figure>
-  <div class="callout tip"><strong>Every day after this:</strong> open IRA from the <strong>IRA icon on your desktop</strong> (step 3 made it). No black window. No icon? Double-click <code>Install IRA Shortcut.bat</code> once.</div>
+  <figure><img src="assets/steps/launch-ira.svg" alt="IRA folder with 'Launch IRA' highlighted" loading="lazy" width="640" height="400"><figcaption>Double-click "Launch IRA".</figcaption></figure>
+  <div class="callout tip"><strong>Every day after this:</strong> open IRA from the <strong>IRA icon on your desktop</strong> or Start menu (step 3 made it). No black window. No icon? Double-click <code>Install Shortcut</code> once. After setup the IRA folder only shows <code>Setup IRA</code>, <code>Launch IRA</code> and <code>Install Shortcut</code>; the rest is hidden, not deleted.</div>
   <label class="done-check"><input type="checkbox" data-done="7"> I finished this step</label>
 </section>
 
@@ -250,7 +252,7 @@ Runtime\.venv\Scripts\python.exe -m playwright install chromium</code></pre>
     <details><summary><code>py</code> is not recognized / Python not found</summary><p>Python wasn't added to PATH. Run the Python 3.11 installer again, choose <strong>Modify</strong> → Next → tick <strong>Add Python to environment variables</strong>. Then close and reopen PowerShell.</p></details>
     <details><summary>"No Python at …" or "py -3.11" not found</summary><p>You have a different Python version. Install <a href="https://www.python.org/downloads/release/python-3119/" target="_blank" rel="noopener">Python 3.11.9</a> as in step 1.</p></details>
     <details><summary>The install in step 3 stopped with red text</summary><p>Usually the internet dropped. Double-click <code>Setup IRA.bat</code> again; it picks up where it stopped. If it mentions <em>Microsoft Visual C++</em>, install <a href="https://aka.ms/vs/17/release/vc_redist.x64.exe" target="_blank" rel="noopener">the Visual C++ Redistributable</a> and retry.</p></details>
-    <details><summary>The black window opens and closes immediately</summary><p>Step 3 didn't finish, so <code>Runtime\.venv</code> is missing. Double-click <code>Setup IRA.bat</code> again and wait for <em>Setup finished!</em>. Also check that <code>Launch IRA (debug).bat</code> is directly inside the IRA folder, not one folder deeper.</p></details>
+    <details><summary>IRA doesn't open, or says it isn't set up</summary><p>Step 3 didn't finish, so <code>Runtime\.venv</code> is missing. Double-click <code>Setup IRA</code> again and wait for <em>Setup finished!</em>. Also check that <code>Launch IRA</code> is directly inside the IRA folder, not one folder deeper. To see every message IRA prints, run <code>Application\tools\Launch IRA (debug).bat</code>.</p></details>
     <details><summary>Face unlock doesn't recognise me / the camera won't start</summary><p>Use the <strong>password</strong> option instead. Close other apps using the webcam (Zoom, Teams, Camera) and check Windows Settings → Privacy &amp; security → <strong>Camera</strong> is on for desktop apps.</p></details>
     <details id="sac"><summary>Smart App Control blocked IRA ("Part of this app has been blocked")</summary>
       <p><strong>Smart App Control</strong> is a Windows 11 safety feature that only runs apps Microsoft already knows. IRA is a free hobby project without a paid signing certificate, so Windows doesn't know it yet, and this message has no <em>Run anyway</em> button. Try these in order:</p>
@@ -258,7 +260,7 @@ Runtime\.venv\Scripts\python.exe -m playwright install chromium</code></pre>
         <li><strong>Use the one-line installer.</strong> Open PowerShell and paste:<pre><code>irm https://raw.githubusercontent.com/shakthiyuvan01-create/Ira-V1.0/main/Install-IRA.ps1 | iex</code></pre>It downloads IRA without the "from the internet" mark that Smart App Control looks for. If you already extracted IRA somewhere, type <code>$env:IRA_DIR = "C:\path\to\your\IRA"</code> and press <kbd>Enter</kbd> first, and it uses that folder.</li>
         <li><strong>Unblock the folder you already have.</strong> Open your <code>IRA</code> folder, click the address bar, type <code>powershell</code>, press <kbd>Enter</kbd>, and paste:<pre><code>Get-ChildItem -Recurse -File | Unblock-File
 cmd /c ".\Setup IRA.bat"</code></pre></li>
-        <li><strong>The desktop IRA icon is blocked.</strong> In the same PowerShell, run <code>cmd /c ".\Install IRA Shortcut.bat"</code>. The new icon starts IRA through Python, which Smart App Control allows.</li>
+        <li><strong>The desktop IRA icon is blocked.</strong> In the same PowerShell, run <code>cmd /c ".\Install Shortcut.bat"</code>. The new icon starts IRA through Python, which Smart App Control allows.</li>
         <li><strong>Still blocked</strong>, for example <em>"An Application Control policy has blocked this file"</em>? Some of IRA's downloaded parts aren't signed, and the only fix is to turn Smart App Control off: <strong>Windows Security → App &amp; browser control → Smart App Control settings → Off</strong>. On up-to-date Windows 11 you can turn it back on later from the same page. On older versions it stays off until Windows is reset, so think it over first. Picking any option other than <strong>Off</strong> won't unblock IRA.</li>
       </ol>
     </details>

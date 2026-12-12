@@ -6,7 +6,7 @@ Branding/
 tmp/
 output/
 
-# Windows .exe build output (packaging/windows)
+# Built release zips (Application/tools/build_zip.py) and the Windows .exe build (packaging/windows)
 build/
 dist/
 Application/models/

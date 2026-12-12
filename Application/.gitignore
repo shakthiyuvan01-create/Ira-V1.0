@@ -20,6 +20,7 @@ core/memory/benchmarks.json
 core/memory/chat_history.jsonl
 core/memory/clipboard_history.json
 core/memory/long_term.json
+core/memory/pronunciations.json
 memory/tasks/
 reports/
 # data/ — track database.py code, ignore generated content + db

@@ -54,5 +54,5 @@ Screenshots worth capturing for the rest (blur any API keys first):
 | `gemini-key` | aistudio.google.com/apikey with "Create API key" |
 | `xkiro-key` | xKiro dashboard API Keys page |
 | `ollama-pull` | PowerShell after `ollama pull qwen3:4b-instruct` |
-| `launch-ira` | IRA folder with "Launch IRA (debug).bat" selected |
+| `launch-ira` | IRA folder with "Launch IRA" selected |
 

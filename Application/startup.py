@@ -1,8 +1,8 @@
-"""startup.py — make IRA launch automatically when Windows logs in.
+r"""startup.py — make IRA launch automatically when Windows logs in.
 
 Run ONCE (double-click, or:  .venv\Scripts\python.exe startup.py):
-    - writes an HKCU "Run" entry pointing at Launch IRA.vbs (minimized, headless
-      boot, no console window)
+    - writes an HKCU "Run" entry that starts launch_ira.pyw with the venv's
+      pythonw.exe (headless boot, no console window)
     - that entry fires every time THIS user logs in, so IRA is up 24/7
 
 Disable later with:  python startup.py --disable
@@ -10,8 +10,8 @@ Status:              python startup.py --status
 
 Why HKCU\...\Run and not the Startup folder / Task Scheduler:
     - HKCU Run runs at logon for the current user with zero elevation prompts.
-    - Launch IRA.vbs starts the app minimized and hides the console window,
-      so IRA boots quietly in the background like JARVIS should.
+    - pythonw.exe is signed, so Smart App Control allows it (it blocks the old
+      Launch IRA.vbs), and IRA boots quietly in the background.
 """
 from __future__ import annotations
 
@@ -21,24 +21,26 @@ import sys
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
-VBS  = BASE / "Launch IRA.vbs"
+LAUNCHER = BASE / "launch_ira.pyw"
 KEY  = r"Software\Microsoft\Windows\CurrentVersion\Run"
 NAME = "IRA"
 
 
-def _vbs_target() -> str:
-    if VBS.exists():
-        return str(VBS)
-    # Fallback: launch the python entry directly (minimized)
-    return str(BASE / "run.bat")
+def _pythonw() -> Path:
+    venv = BASE.parent / "Runtime" / ".venv" / "Scripts" / "pythonw.exe"
+    return venv if venv.exists() else Path(sys.executable).with_name("pythonw.exe")
+
+
+def _command() -> str:
+    return f'"{_pythonw()}" "{LAUNCHER}"'
 
 
 def enable() -> None:
     import winreg
-    target = _vbs_target()
+    target = _command()
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, KEY, 0,
                         winreg.KEY_SET_VALUE) as k:
-        winreg.SetValueEx(k, NAME, 0, winreg.REG_SZ, f'"{target}"')
+        winreg.SetValueEx(k, NAME, 0, winreg.REG_SZ, target)
     print(f"[startup] IRA will launch at next logon ({target}).")
 
 
@@ -75,9 +77,8 @@ def main() -> None:
         # Also launch it right now so you don't have to wait for a reboot.
         try:
             subprocess.Popen(
-                ["cmd", "/c", "start", "", str(_vbs_target())],
-                shell=False,
-                creationflags=0x08000000,  # detached, no focus steal
+                [str(_pythonw()), str(LAUNCHER)],
+                creationflags=0x08000000,  # no console window
             )
             print("[startup] IRA launching now (minimized).")
         except Exception as e:

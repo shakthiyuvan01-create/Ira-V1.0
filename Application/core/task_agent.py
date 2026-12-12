@@ -106,6 +106,11 @@ RULES
   https://mail.google.com/mail/?view=cm&fs=1&to=<address>&su=<subject>&body=<body> (URL-encoded)
   opens a filled-in draft in one step. Gmail has no priority/importance setting: say so in the
   summary instead of searching for one. Never press Send unless the task says to send.
+  The body is what the user wants to tell the recipient (e.g. "I am busy"), written as a short
+  natural message, not leftover words of the request such as "just okay" or "do this task".
+- Typing new text into an editor that opened an old document or tab (Notepad restores its
+  tabs): press ctrl+n for a new one first, unless the task says to edit that document.
+- A wait_for that timed out does not mean the action failed: look at the screenshot.
 - "done" only when the screenshot shows the task finished; put it alone in the batch.
 - To put long code or text into an editor, use paste_file (after ctrl+a if it must replace
   everything), never type it out.
@@ -652,6 +657,7 @@ class TaskAgent:
         failures = 0
         busy = 0
         stuck = 0
+        repeats: dict[str, int] = {}
         last_digest = None
         started = time.monotonic()
         try:
@@ -756,9 +762,22 @@ class TaskAgent:
                         outcome = f"FAILED: {exc}"
                     outcome = str(outcome)
                     self.history.append(f"{steps}. {label} -> {outcome[:200]}")
+                    failed = stale or outcome.startswith(("FAILED", "refused")) or " FAILED" in outcome[:40]
+                    if failed:
+                        sig = json.dumps({k: v for k, v in action.items() if k not in ("step", "note")},
+                                         sort_keys=True)
+                        repeats[sig] = repeats.get(sig, 0) + 1
+                        if repeats[sig] >= 3:
+                            return TaskResult(
+                                "failed", f"I tried \"{describe_action(action)}\" three times and it kept "
+                                f"failing ({outcome[:120]}), so I stopped instead of looping.",
+                                steps, self.history)
+                        if repeats[sig] == 2:
+                            self.history.append("(that exact action has now failed twice: do NOT repeat "
+                                                "it, do something different or ask_user)")
                     if mouse_control.OFF_MESSAGE[:24] in outcome:
                         raise TaskStopped("off")
-                    if stale or outcome.startswith(("FAILED", "refused")) or " FAILED" in outcome[:40]:
+                    if failed:
                         break                       # look again before going on
                     if kind in _CHANGES_SCREEN:
                         self._fresh = False
