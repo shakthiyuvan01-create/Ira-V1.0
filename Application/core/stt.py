@@ -49,6 +49,13 @@ class WhisperSTT:
             else:
                 raise
 
+        if not language:
+            # English-only listening (Settings → Audio) pins Whisper to English.
+            try:
+                from core.language_gate import english_only_enabled
+                language = "en" if english_only_enabled() else None
+            except Exception:
+                language = None
         self._language = None if (not language or language.strip().lower() == "auto") else language.strip().lower()
         print(f"[STT] Whisper '{model_name}' ready ({device})")
 
