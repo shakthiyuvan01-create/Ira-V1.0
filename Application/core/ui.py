@@ -339,6 +339,13 @@ _ICON_SVG: dict[str, str] = {
                    '<path d="M9 20v2"/><path d="M15 20v2"/>'
                    '<path d="M2 9h2"/><path d="M2 15h2"/>'
                    '<path d="M20 9h2"/><path d="M20 15h2"/>',
+    "download":    '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>'
+                   '<polyline points="7 10 12 15 17 10"/>'
+                   '<line x1="12" x2="12" y1="15" y2="3"/>',
+    "refresh":     '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/>'
+                   '<path d="M21 3v5h-5"/>'
+                   '<path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/>'
+                   '<path d="M8 16H3v5"/>',
     "database":    '<ellipse cx="12" cy="5" rx="9" ry="3"/>'
                    '<path d="M3 5V19A9 3 0 0 0 21 19V5"/>'
                    '<path d="M3 12A9 3 0 0 0 21 12"/>',
@@ -4542,6 +4549,9 @@ class MainWindow(QMainWindow):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         cw = self.centralWidget()
+        toast = getattr(self, '_update_toast', None)
+        if toast is not None and toast.isVisible():
+            toast.reposition()
         if hasattr(self, '_ambient'):
             self._ambient.setGeometry(cw.rect())
         if getattr(self, '_face_lock', None) is not None and self._face_lock.isVisible():
@@ -5687,6 +5697,15 @@ class JarvisUI:
         self._win.setWindowIcon(self._app.windowIcon())
         self._win.show()
         self.root = _RootShim(self._app)
+        # Self-updater: checks GitHub, downloads quietly, offers a restart.
+        from core.update_toast import attach as _attach_updater
+        self._updates = _attach_updater(self._win)
+        self._win._update_toast = self._updates.toast if self._updates else None
+
+    def check_for_updates(self) -> None:
+        """Manual check (e.g. from a voice command); shows the result as a toast."""
+        if self._updates:
+            self._win._invoke_sig.emit(self._updates.check_now)
 
     @property
     def muted(self) -> bool:
