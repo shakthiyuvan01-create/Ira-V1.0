@@ -51,7 +51,8 @@ Double-click **`Setup IRA.bat`**. It:
 1. creates a private Python environment for IRA in `Runtime\.venv`,
 2. installs everything IRA needs from `Application\requirements.txt`,
 3. installs the web browser IRA uses for web tasks,
-4. puts an **IRA** shortcut on your Desktop.
+4. downloads IRA's offline voice (Kokoro, about 330 MB) so IRA can speak from the very first reply,
+5. puts an **IRA** shortcut on your Desktop.
 
 It takes 5 to 15 minutes. If Windows asks "Do you want to allow this app…", click **Yes**.
 
@@ -65,6 +66,7 @@ py -3.11 -m venv Runtime\.venv
 Runtime\.venv\Scripts\python.exe -m pip install --upgrade pip
 Runtime\.venv\Scripts\python.exe -m pip install -r Application\requirements.txt
 Runtime\.venv\Scripts\python.exe -m playwright install chromium
+Runtime\.venv\Scripts\python.exe Application\core\kokoro_setup.py
 "Install IRA Shortcut.bat"
 ```
 </details>

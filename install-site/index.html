@@ -114,6 +114,9 @@ cd IRA</code></pre>
   <pre><code>Runtime\.venv\Scripts\python.exe -m pip install -r Application\requirements.txt</code></pre>
   <p>The last one downloads a few GB and can take 10 to 20 minutes. Lots of text scrolling past is normal. When it finishes, install the browser IRA uses for web tasks:</p>
   <pre><code>Runtime\.venv\Scripts\python.exe -m playwright install chromium</code></pre>
+  <p>Then download IRA's offline voice (Kokoro, about 330 MB, one time only). A progress bar shows how far it has got, and the last line should say <em>Voice test passed</em>:</p>
+  <pre><code>Runtime\.venv\Scripts\python.exe Application\core\kokoro_setup.py</code></pre>
+  <div class="callout tip">Skipped it, or the download was cut off? IRA finishes it during first-run setup, with a progress bar at the top of the welcome window. The offline voice needs Python 3.10 to 3.12; on Python 3.13 IRA uses its online voice instead.</div>
   <div class="callout tip">We call <code>Runtime\.venv\Scripts\python.exe</code> directly instead of "activating" the environment, so you never hit PowerShell's script-blocking error.</div>
   <p>If the package install stops with a red error, look it up in <a href="#trouble">If something goes wrong</a>.</p>
 </section>
