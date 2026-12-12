@@ -42,8 +42,8 @@ class MouseControlOff(RuntimeError):
     """Raised when a mouse action is asked for while mouse control is off."""
 
 
-OFF_MESSAGE = ("Computer control is off. Turn it on with the COMPUTER CONTROL button "
-               "in IRA's left panel, or press Ctrl+Shift+M.")
+OFF_MESSAGE = ("Computer control is off. Turn it on with the Computer control switch "
+               "in IRA's right panel, or press Ctrl+Shift+M.")
 
 
 # ── Backend ─────────────────────────────────────────────────────────────────

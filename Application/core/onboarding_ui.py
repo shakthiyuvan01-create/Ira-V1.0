@@ -9,6 +9,9 @@ Five steps, styled like the Settings panel (dark glass, blue accent):
   4. Personality   "Smart & concise" or "Conversational"
   5. Summary       review, Edit any step, then ENTER IRA
 
+Across every step a slim strip downloads IRA's offline Kokoro voice in the
+background if "Setup IRA.bat" did not already fetch it (see core/kokoro_setup.py).
+
 All saving goes through core/onboarding.py.
 """
 from __future__ import annotations
@@ -19,9 +22,10 @@ from PyQt6.QtCore import Qt, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QDesktopServices, QFont, QGuiApplication
 from PyQt6.QtWidgets import (
     QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
-    QPushButton, QScrollArea, QStackedWidget, QTextEdit, QVBoxLayout, QWidget,
+    QProgressBar, QPushButton, QScrollArea, QStackedWidget, QTextEdit, QVBoxLayout, QWidget,
 )
 
+from core import kokoro_setup
 from core import onboarding as ob
 from core import user_profile as up
 from core.ui import C, SettingsOverlay, _add_glass_shadow, _font
@@ -57,7 +61,7 @@ _CHECK_QSS = f"""
 """
 
 
-def _label(text: str, size: int = 9, color: str = C.TEXT, bold: bool = False,
+def _label(text: str, size: int = 12, color: str = C.TEXT, bold: bool = False,
            wrap: bool = True) -> QLabel:
     w = QLabel(text)
     w.setFont(_font(size, QFont.Weight.DemiBold if bold else QFont.Weight.Normal))
@@ -71,7 +75,7 @@ def _label(text: str, size: int = 9, color: str = C.TEXT, bold: bool = False,
 def _button(text: str, primary: bool = False, h: int = 34) -> QPushButton:
     b = QPushButton(text)
     b.setFixedHeight(h)
-    b.setFont(_font(8, QFont.Weight.DemiBold))
+    b.setFont(_font(11, QFont.Weight.DemiBold))
     b.setCursor(Qt.CursorShape.PointingHandCursor)
     b.setStyleSheet(_BTN_PRIMARY if primary else _BTN_GHOST)
     return b
@@ -81,7 +85,7 @@ def _line(placeholder: str = "", secret: bool = False) -> QLineEdit:
     e = QLineEdit()
     e.setPlaceholderText(placeholder)
     e.setFixedHeight(36)
-    e.setFont(_font(10))
+    e.setFont(_font(13))
     e.setStyleSheet(SettingsOverlay._INPUT_QSS)
     if secret:
         e.setEchoMode(QLineEdit.EchoMode.Password)
@@ -99,10 +103,10 @@ class _Card(QPushButton):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(18, 16, 18, 16)
         lay.setSpacing(8)
-        lay.addWidget(_label(title, 12, C.TEXT, bold=True))
-        lay.addWidget(_label(body, 8, C.TEXT_MED))
+        lay.addWidget(_label(title, 16, C.TEXT, bold=True))
+        lay.addWidget(_label(body, 11, C.TEXT_MED))
         lay.addStretch(1)
-        lay.addWidget(_label(f"<i>“{example}”</i>", 8, C.MUTED))
+        lay.addWidget(_label(f"<i>“{example}”</i>", 11, C.MUTED))
         for child in self.findChildren(QLabel):
             child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.toggled.connect(self._restyle)
@@ -122,8 +126,10 @@ class OnboardingOverlay(QWidget):
     finished = pyqtSignal(dict)
     _pull_line = pyqtSignal(str)
     _pull_done = pyqtSignal(bool)
+    _voice_progress = pyqtSignal(object)
+    _voice_done = pyqtSignal(bool)
 
-    _OW, _OH = 720, 600
+    _OW, _OH = 760, 660
     STEPS = ["API keys", "Ollama", "About you", "Personality", "Enter"]
 
     def __init__(self, parent=None):
@@ -145,6 +151,7 @@ class OnboardingOverlay(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
         root.addLayout(self._build_header())
+        root.addWidget(self._build_voice_strip())
 
         self._stack = QStackedWidget()
         self._stack.setStyleSheet("QStackedWidget { background: transparent; }")
@@ -158,7 +165,10 @@ class OnboardingOverlay(QWidget):
 
         self._pull_line.connect(self._on_pull_line)
         self._pull_done.connect(self._on_pull_done)
+        self._voice_progress.connect(self._on_voice_progress)
+        self._voice_done.connect(self._on_voice_done)
         self._go(0)
+        QTimer.singleShot(600, self._start_voice)
 
     # ── chrome ────────────────────────────────────────────────────────────
 
@@ -166,7 +176,7 @@ class OnboardingOverlay(QWidget):
         col = QVBoxLayout()
         col.setContentsMargins(28, 22, 28, 8)
         col.setSpacing(4)
-        t = _label("WELCOME TO IRA", 14, C.TEXT, bold=True)
+        t = _label("Welcome to IRA", 20, C.TEXT, bold=True)
         top = QHBoxLayout()
         top.setSpacing(12)
         try:
@@ -183,15 +193,15 @@ class OnboardingOverlay(QWidget):
         top.addWidget(t, 1)
         col.addLayout(top)
         col.addWidget(_label("Let's set IRA up for you. This takes about 5 minutes and "
-                             "only happens once.", 8, C.MUTED))
+                             "only happens once.", 11, C.MUTED))
         dots = QHBoxLayout()
         dots.setSpacing(8)
         dots.setContentsMargins(0, 10, 0, 0)
         self._dots: list[QLabel] = []
         for i, name in enumerate(self.STEPS):
             d = QLabel(f"{i + 1}  {name}")
-            d.setFont(_font(7, QFont.Weight.DemiBold))
-            d.setFixedHeight(24)
+            d.setFont(_font(10, QFont.Weight.DemiBold))
+            d.setFixedHeight(28)
             d.setAlignment(Qt.AlignmentFlag.AlignCenter)
             dots.addWidget(d, 1)
             self._dots.append(d)
@@ -202,7 +212,7 @@ class OnboardingOverlay(QWidget):
         f = QHBoxLayout()
         f.setContentsMargins(28, 8, 28, 20)
         f.setSpacing(10)
-        self._status = _label("", 8, C.WARN)
+        self._status = _label("", 11, C.WARN)
         f.addWidget(self._status, 1)
         self._back = _button("BACK")
         self._back.clicked.connect(lambda: self._go(self._stack.currentIndex() - 1))
@@ -230,8 +240,8 @@ class OnboardingOverlay(QWidget):
         lay = QVBoxLayout(body)
         lay.setContentsMargins(28, 12, 28, 12)
         lay.setSpacing(12)
-        lay.addWidget(_label(title, 12, C.TEXT, bold=True))
-        lay.addWidget(_label(subtitle, 8, C.MUTED))
+        lay.addWidget(_label(title, 16, C.TEXT, bold=True))
+        lay.addWidget(_label(subtitle, 11, C.MUTED))
         scroll.setWidget(body)
         self._stack.addWidget(scroll)
         return lay
@@ -239,15 +249,134 @@ class OnboardingOverlay(QWidget):
     def _field(self, lay: QVBoxLayout, title: str, widget: QWidget,
                link: str = "", hint: str = "") -> None:
         row = QHBoxLayout()
-        row.addWidget(_label(title, 8, C.SECONDARY, bold=True, wrap=False))
+        row.addWidget(_label(title, 11, C.SECONDARY, bold=True, wrap=False))
         row.addStretch(1)
         if link:
             row.addWidget(_label(f'<a style="color:{C.PRI}; text-decoration:none" '
-                                 f'href="{link}">How to get it? ↗</a>', 8, C.PRI, wrap=False))
+                                 f'href="{link}">How to get it? ↗</a>', 11, C.PRI, wrap=False))
         lay.addLayout(row)
         lay.addWidget(widget)
         if hint:
-            lay.addWidget(_label(hint, 7, C.MUTED))
+            lay.addWidget(_label(hint, 10, C.MUTED))
+
+    # ── offline voice (Kokoro) ────────────────────────────────────────────
+
+    _VOICE_BAR_QSS = f"""
+        QProgressBar {{ background: rgba(255,255,255,0.06); border: none; border-radius: 2px; }}
+        QProgressBar::chunk {{ background: {C.PRI}; border-radius: 2px; }}
+    """
+
+    def _build_voice_strip(self) -> QFrame:
+        self._voice_state = "checking"   # checking | downloading | ready | failed | unavailable
+        box = QFrame()
+        box.setObjectName("voiceStrip")
+        box.setStyleSheet("#voiceStrip { background: rgba(16,18,20,0.7); border: 1px solid "
+                          "rgba(255,255,255,0.06); border-radius: 12px; }")
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(14, 8, 10, 10)
+        lay.setSpacing(6)
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        row.addWidget(_label("OFFLINE VOICE", 10, C.SECONDARY, bold=True, wrap=False))
+        self._voice_text = _label("Checking…", 10, C.MUTED)
+        row.addWidget(self._voice_text, 1)
+        self._voice_retry = _button("RETRY", h=24)
+        self._voice_retry.clicked.connect(self._start_voice)
+        self._voice_retry.hide()
+        row.addWidget(self._voice_retry)
+        lay.addLayout(row)
+        self._voice_bar = QProgressBar()
+        self._voice_bar.setRange(0, 1000)
+        self._voice_bar.setTextVisible(False)
+        self._voice_bar.setFixedHeight(4)
+        self._voice_bar.setStyleSheet(self._VOICE_BAR_QSS)
+        lay.addWidget(self._voice_bar)
+        wrap = QFrame()
+        wrap.setStyleSheet("background: transparent;")
+        outer = QVBoxLayout(wrap)
+        outer.setContentsMargins(28, 4, 28, 0)
+        outer.addWidget(box)
+        self._voice_strip = wrap
+        return wrap
+
+    def _start_voice(self):
+        """Fetch Kokoro in the background unless Setup IRA.bat already did."""
+        if self._voice_state == "downloading":
+            return
+        if not kokoro_setup.kokoro_installed():
+            self._voice_state = "unavailable"   # nothing to fetch: IRA speaks with its online voice
+            self._sync_voice_strip()
+            return
+        if kokoro_setup.is_ready():
+            self._voice_state = "ready"
+            self._sync_voice_strip()
+            return
+        self._voice_state = "downloading"
+        self._voice_retry.hide()
+        self._voice_text.setStyleSheet(f"color: {C.MUTED}; background: transparent;")
+        self._voice_bar.show()
+        self._voice_bar.setRange(0, 0)   # busy until the size is known
+        self._voice_text.setText(f"Downloading IRA's voice, about {kokoro_setup.APPROX_TOTAL_MB} MB. "
+                                 "Keep going, it runs in the background.")
+        self._sync_voice_strip()
+        if self._stack.currentIndex() == self._stack.count() - 1:
+            self._refresh_summary()
+
+        def emit(sig, value):
+            try:
+                sig.emit(value)
+            except RuntimeError:   # the overlay closed before the download finished
+                pass
+
+        threading.Thread(
+            target=lambda: emit(self._voice_done,
+                                kokoro_setup.download(lambda p: emit(self._voice_progress, p))),
+            daemon=True, name="IRA-KokoroDownload",
+        ).start()
+
+    def _on_voice_progress(self, p: "kokoro_setup.Progress"):
+        if self._voice_state != "downloading":
+            return
+        if p.total_bytes > 0:
+            if self._voice_bar.maximum() == 0:
+                self._voice_bar.setRange(0, 1000)
+            self._voice_bar.setValue(int(p.fraction * 1000))
+        self._voice_text.setText(p.text())
+        self._voice_last = p.stage
+
+    def _on_voice_done(self, ok: bool):
+        self._voice_bar.setRange(0, 1000)
+        if ok:
+            self._voice_state = "ready"
+            self._voice_bar.setValue(1000)
+            self._voice_text.setText("Ready. IRA can speak even without internet.")
+            self._voice_text.setStyleSheet(f"color: {C.GREEN}; background: transparent;")
+            QTimer.singleShot(2500, self._sync_voice_strip)
+        else:
+            self._voice_state = "failed"
+            reason = (getattr(self, "_voice_last", "") or "Download did not finish").rstrip(". ")
+            self._voice_bar.hide()
+            self._voice_text.setText(f"{reason[:90]}. IRA will use its online voice until you retry.")
+            self._voice_text.setStyleSheet(f"color: {C.WARN}; background: transparent;")
+            self._voice_retry.show()
+        if self._stack.currentIndex() == self._stack.count() - 1:
+            self._refresh_summary()
+        self._sync_voice_strip()
+
+    def _sync_voice_strip(self):
+        """The strip shows while work is pending; the summary page has its own voice row."""
+        on_summary = self._stack.currentIndex() == self._stack.count() - 1
+        self._voice_strip.setVisible(
+            self._voice_state in ("downloading", "failed") and not on_summary)
+
+    def _voice_summary(self) -> str:
+        return {
+            "ready": f"<span style='color:{C.GREEN}'>offline voice ready</span>",
+            "downloading": "offline voice still downloading, IRA will switch to it when done",
+            "failed": f"<span style='color:{C.WARN}'>offline voice not downloaded, "
+                      "online voice will be used</span>",
+            "unavailable": "online voice (offline voice needs Python 3.10 to 3.12)",
+        }.get(self._voice_state, "checking")
 
     # ── step 1: keys ──────────────────────────────────────────────────────
 
@@ -271,15 +400,15 @@ class OnboardingOverlay(QWidget):
 
         self._other_combo = QComboBox()
         self._other_combo.setFixedHeight(36)
-        self._other_combo.setFont(_font(9))
+        self._other_combo.setFont(_font(12))
         self._other_combo.setStyleSheet(SettingsOverlay._COMBO_QSS)
         for p in ob.OTHER_PROVIDERS:
             self._other_combo.addItem(p["label"], p["id"])
         self._k_other = _line("Optional", secret=True)
-        self._other_link = _label("", 8, C.PRI, wrap=False)
+        self._other_link = _label("", 11, C.PRI, wrap=False)
         self._other_combo.currentIndexChanged.connect(self._on_other_changed)
         row = QHBoxLayout()
-        row.addWidget(_label("ANOTHER API  (optional)", 8, C.SECONDARY, bold=True, wrap=False))
+        row.addWidget(_label("ANOTHER API  (optional)", 11, C.SECONDARY, bold=True, wrap=False))
         row.addStretch(1)
         row.addWidget(self._other_link)
         lay.addLayout(row)
@@ -289,7 +418,7 @@ class OnboardingOverlay(QWidget):
 
         show = QCheckBox("Show keys")
         show.setStyleSheet(_CHECK_QSS)
-        show.setFont(_font(8))
+        show.setFont(_font(11))
         show.toggled.connect(self._toggle_show_keys)
         lay.addWidget(show)
         lay.addStretch(1)
@@ -313,13 +442,13 @@ class OnboardingOverlay(QWidget):
             "Ollama runs a small AI model on your own computer, so IRA still "
             "answers when the internet or your keys stop working. It's free. "
             "The model download is about 2.5 GB.")
-        self._ol_state = _label("Checking…", 10, C.TEXT, bold=True)
+        self._ol_state = _label("Checking…", 13, C.TEXT, bold=True)
         lay.addWidget(self._ol_state)
         steps = _label(
             "<b>1.</b> Click <i>Open Ollama download page</i> and install it like any app.<br>"
             "<b>2.</b> Click <i>Check again</i>. IRA starts Ollama for you if it isn't running.<br>"
             f"<b>3.</b> Click <i>Download model</i>, or type <code>{ob.ollama_pull_command()}</code> "
-            "in a Command Prompt.", 8, C.TEXT_MED)
+            "in a Command Prompt.", 11, C.TEXT_MED)
         lay.addWidget(steps)
 
         g = QGridLayout()
@@ -338,10 +467,10 @@ class OnboardingOverlay(QWidget):
         g.addWidget(b_copy, 1, 1)
         lay.addLayout(g)
 
-        self._ol_log = _label("", 7, C.MUTED)
+        self._ol_log = _label("", 10, C.MUTED)
         lay.addWidget(self._ol_log)
         lay.addWidget(_label("You can skip this step: IRA works with just the online keys.",
-                             7, C.MUTED))
+                             10, C.MUTED))
         lay.addStretch(1)
 
     def _copy_cmd(self):
@@ -409,27 +538,27 @@ class OnboardingOverlay(QWidget):
         for w, k in ((self._f_city, "city"), (self._f_state, "state"), (self._f_country, "country")):
             w.setText(str(loc.get(k) or ""))
             row.addWidget(w)
-        lay.addWidget(_label("WHERE YOU LIVE", 8, C.SECONDARY, bold=True))
+        lay.addWidget(_label("WHERE YOU LIVE", 11, C.SECONDARY, bold=True))
         lay.addLayout(row)
-        lay.addWidget(_label("Used for weather, local news and time.", 7, C.MUTED))
+        lay.addWidget(_label("Used for weather, local news and time.", 10, C.MUTED))
 
         self._f_hobbies = QTextEdit()
         self._f_hobbies.setFixedHeight(64)
-        self._f_hobbies.setFont(_font(9))
+        self._f_hobbies.setFont(_font(12))
         self._f_hobbies.setStyleSheet(SettingsOverlay._TEXT_QSS)
         self._f_hobbies.setPlaceholderText("e.g. cricket, coding, cooking, guitar")
         self._f_hobbies.setPlainText(", ".join(up._as_list(prev.get("hobbies"))))
         self._field(lay, "HOBBIES", self._f_hobbies,
                     hint="IRA brings these up in conversation.")
 
-        lay.addWidget(_label("NEWS YOU WANT TO HEAR ABOUT", 8, C.SECONDARY, bold=True))
+        lay.addWidget(_label("NEWS YOU WANT TO HEAR ABOUT", 11, C.SECONDARY, bold=True))
         grid = QGridLayout()
         grid.setSpacing(6)
         had = set(up._as_list(prev.get("news_interests")))
         self._news_boxes: list[QCheckBox] = []
         for i, topic in enumerate(NEWS_TOPICS):
             cb = QCheckBox(topic)
-            cb.setFont(_font(8))
+            cb.setFont(_font(11))
             cb.setStyleSheet(_CHECK_QSS)
             cb.setChecked(topic in had)
             grid.addWidget(cb, i // 4, i % 4)
@@ -480,7 +609,7 @@ class OnboardingOverlay(QWidget):
         self._sum_rows: list[QLabel] = []
         for step in range(4):
             row = QHBoxLayout()
-            lbl = _label("", 9, C.TEXT_MED, wrap=False)
+            lbl = _label("", 12, C.TEXT_MED, wrap=False)
             row.addWidget(lbl, 1)
             edit = _button("EDIT", h=28)
             edit.clicked.connect(lambda _, s=step: self._go(s))
@@ -493,6 +622,20 @@ class OnboardingOverlay(QWidget):
             row.setContentsMargins(14, 10, 10, 10)
             lay.addWidget(box)
             self._sum_rows.append(lbl)
+        # Offline voice: status only, with RETRY when the download failed.
+        row = QHBoxLayout()
+        row.setContentsMargins(14, 10, 10, 10)
+        self._sum_voice = _label("", 12, C.TEXT_MED, wrap=False)
+        row.addWidget(self._sum_voice, 1)
+        self._sum_voice_retry = _button("RETRY", h=28)
+        self._sum_voice_retry.clicked.connect(self._start_voice)
+        row.addWidget(self._sum_voice_retry, 0, Qt.AlignmentFlag.AlignTop)
+        self._sum_voice_box = QFrame()
+        self._sum_voice_box.setObjectName("sumBox")
+        self._sum_voice_box.setStyleSheet("#sumBox { background: rgba(16,18,20,0.7); border: 1px solid "
+                                          "rgba(255,255,255,0.06); border-radius: 12px; }")
+        self._sum_voice_box.setLayout(row)
+        lay.addWidget(self._sum_voice_box)
         lay.addStretch(1)
 
     def _refresh_summary(self):
@@ -514,7 +657,10 @@ class OnboardingOverlay(QWidget):
             f"Hobbies: {hob}<br>News: {news}")
         self._sum_rows[3].setText(
             f"<b>Personality</b><br>{up.PERSONALITIES[self._personality]['title']}")
-        for lbl in self._sum_rows:
+        self._sum_voice_box.setVisible(self._voice_state != "unavailable")
+        self._sum_voice.setText(f"<b>Offline voice</b><br>{self._voice_summary()}")
+        self._sum_voice_retry.setVisible(self._voice_state == "failed")
+        for lbl in self._sum_rows + [self._sum_voice]:
             lbl.setMinimumHeight(lbl.sizeHint().height())
 
     # ── navigation ────────────────────────────────────────────────────────
@@ -533,6 +679,7 @@ class OnboardingOverlay(QWidget):
         self._status.setText("")
         if idx == 1:
             self._check_ollama()
+        self._sync_voice_strip()
         if idx == self._stack.count() - 1:
             self._refresh_summary()
         if idx == 2:

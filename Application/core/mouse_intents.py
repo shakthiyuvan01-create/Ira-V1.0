@@ -222,7 +222,7 @@ def handle(params: dict) -> str:
         # Commands also arrive from Discord, Slack, Telegram and the web dashboard,
         # so only someone at the PC can switch mouse control on.
         return ("For safety, computer control can only be switched on at your PC: click "
-                "COMPUTER CONTROL in IRA's left panel or press Ctrl+Shift+M.")
+                "Computer control in IRA's right panel or press Ctrl+Shift+M.")
     try:
         if action == "where":
             if not mouse_control.is_enabled():
