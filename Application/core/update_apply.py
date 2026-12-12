@@ -212,6 +212,14 @@ def install_requirements(dest: Path) -> bool:
 def relaunch(dest: Path) -> None:
     kw: dict = {"cwd": str(dest), "close_fds": True}
     if os.name == "nt":
+        # Same route as the IRA icon: signed pythonw.exe + launch_ira.pyw, which
+        # Smart App Control allows (it blocks the old Launch IRA.vbs).
+        launcher = dest / "Application" / "launch_ira.pyw"
+        pythonw = dest / "Runtime" / ".venv" / "Scripts" / "pythonw.exe"
+        if launcher.exists() and pythonw.exists():
+            subprocess.Popen([str(pythonw), str(launcher)],
+                             **{**kw, "creationflags": subprocess.DETACHED_PROCESS})
+            return
         vbs = dest / "Launch IRA.vbs"
         if vbs.exists():
             subprocess.Popen(["wscript.exe", str(vbs)], **kw)

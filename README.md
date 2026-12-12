@@ -51,7 +51,15 @@ Prefer to do it by hand? Follow steps 1 to 3 below.
 3. **Before extracting:** right-click the downloaded ZIP, choose **Properties**, tick **Unblock** at the bottom, and click **OK**. This stops Smart App Control from blocking `Setup IRA.bat` (see [Troubleshooting](#7-troubleshooting)). If there is no Unblock box, the file is already fine.
 4. Right-click the ZIP again, choose **Extract All…**, and extract it somewhere easy, such as `C:\IRA`.
 
-You'll get a folder that contains `Application`, `Setup IRA.bat`, `Launch IRA.vbs` and a few other files. Keep them all together.
+You'll get an IRA folder with three things to double-click, plus the `Application` folder and a few developer files:
+
+| File | What it's for |
+|---|---|
+| **Setup IRA** | Run once on a new PC. Installs everything and makes the IRA icon. |
+| **Launch IRA** | Starts IRA. The IRA icon on your Desktop does the same. |
+| **Install Shortcut** | Puts the IRA icon back on your Desktop and Start menu if it's missing or broken. |
+
+After setup, everything else in the folder is hidden so only these three are left in view. Nothing is deleted: tick **View → Show → Hidden items** in File Explorer to see it again. Keep the folder together; don't move files out of it.
 
 <!-- TODO: screenshot docs/images/github-download-zip.png -->
 
@@ -65,9 +73,10 @@ Double-click **`Setup IRA.bat`**. It:
 2. installs everything IRA needs from `Application\requirements.txt`,
 3. installs the web browser IRA uses for web tasks,
 4. downloads IRA's offline voice (Kokoro, about 330 MB) so IRA can speak from the very first reply,
-5. puts an **IRA** shortcut on your Desktop.
+5. puts an **IRA** shortcut on your Desktop and in the Start menu,
+6. tidies the folder so only **Setup IRA**, **Launch IRA** and **Install Shortcut** are left in view.
 
-It takes 5 to 15 minutes. If Windows asks "Do you want to allow this app…", click **Yes**.
+If Python 3.11 isn't installed, it installs it for you first with `winget` (or opens the download page if it can't). It takes 5 to 15 minutes. If Windows asks "Do you want to allow this app…", click **Yes**.
 
 <details>
 <summary>Prefer to type the commands yourself?</summary>
@@ -80,21 +89,21 @@ Runtime\.venv\Scripts\python.exe -m pip install --upgrade pip
 Runtime\.venv\Scripts\python.exe -m pip install -r Application\requirements.txt
 Runtime\.venv\Scripts\python.exe -m playwright install chromium
 Runtime\.venv\Scripts\python.exe Application\core\kokoro_setup.py
-"Install IRA Shortcut.bat"
+"Install Shortcut.bat"
 ```
 </details>
 
 ### Step 4: Start IRA
 
-- **The first time**, double-click **`Launch IRA (debug).bat`**. A black window shows what IRA is doing, which helps if something goes wrong.
-- **After that**, use the **IRA** icon on your Desktop (or `Launch IRA.vbs`), which starts IRA quietly.
+- Double-click the **IRA** icon on your Desktop or in the Start menu, or **Launch IRA** in the IRA folder. IRA starts quietly, with no black window. Setup also offers to start it for you when it finishes.
+- If IRA closes while starting, a message shows the error. To watch everything IRA prints, run `Application\tools\Launch IRA (debug).bat` (it's in the hidden part of the folder).
 - Optional: to start IRA automatically when Windows starts, run `Runtime\.venv\Scripts\python.exe Application\startup.py` (undo with `--disable`), or use **Settings → Profile → Auto-start**.
 
 ### Staying up to date
 
 IRA updates itself. A few seconds after it starts, and every 3 hours while it is open, it checks GitHub for a newer build and downloads it in the background. A small card then offers **Restart now**; if you pick **Later**, the update installs by itself when you close IRA. Your keys, memory and personal files are never overwritten, and if anything goes wrong the previous version is restored.
 
-- To update right away, or to bring an IRA installed **before December 2026** up to date once, close IRA and double-click **`Update IRA.bat`**.
+- To update right away, or to bring an IRA installed **before December 2026** up to date once, close IRA and double-click **`Update IRA.bat`** (after setup it is in the hidden part of the IRA folder; tick **View → Show → Hidden items** to see it).
 - To turn automatic updates off, add `"auto_update": false` to `Application\core\config\ui_settings.json`.
 - What happened during the last update is in `Runtime\updates\update.log`.
 
@@ -252,7 +261,7 @@ Put `ollama` first to answer offline by default. See `Application\.env.example` 
 ## 7. Troubleshooting
 
 <details>
-<summary><b>Smart App Control blocks Setup IRA.bat, Launch IRA.vbs or the IRA icon</b></summary>
+<summary><b>Smart App Control blocks Setup IRA, Launch IRA or the IRA icon</b></summary>
 
 Smart App Control is a Windows 11 feature (**Windows Security → App & browser control → Smart App Control**) that only lets apps run if Microsoft already knows them. Its "Part of this app has been blocked" message has no **Run anyway** button. IRA is a free hobby project without a paid code-signing certificate, so Windows doesn't know it yet. Fix it in this order:
 
@@ -262,7 +271,7 @@ Smart App Control is a Windows 11 feature (**Windows Security → App & browser 
    Get-ChildItem -Recurse -File | Unblock-File
    ```
    Then run `Setup IRA.bat` again. Or start the setup from PowerShell instead of double-clicking it: `cmd /c ".\Setup IRA.bat"`.
-3. **The IRA icon on the Desktop is blocked.** Run `Install IRA Shortcut.bat` again (from the same PowerShell, after step 2). New shortcuts start IRA through Python instead of `Launch IRA.vbs`, which Smart App Control allows.
+3. **The IRA icon on the Desktop is blocked or missing.** Run `Install Shortcut.bat` again (from the same PowerShell, after step 2: `cmd /c ".\Install Shortcut.bat"`). The icon starts IRA through Python's own signed `pythonw.exe`, which Smart App Control allows. Older IRA versions used `Launch IRA.vbs`, which Smart App Control blocks.
 4. **Still blocked**, for example the setup or IRA stops with *"An Application Control policy has blocked this file"*. Some downloaded Python packages contain DLLs that aren't signed, and Smart App Control may refuse to load them. The only fix is to turn Smart App Control **off**: Windows Security → App & browser control → **Smart App Control settings** → **Off**. On current Windows 11 (25H2 and later) you can turn it back on later from the same page; on older versions it stays off until Windows is reset, so decide before you switch it.
 
 Only **Off** unblocks IRA. Evaluation mode can't be picked by hand: it is the state a new PC starts in while Windows decides whether to turn Smart App Control on.
@@ -271,7 +280,7 @@ Only **Off** unblocks IRA. Evaluation mode can't be picked by hand: it is the st
 <details>
 <summary><b>IRA doesn't open, or closes right away</b></summary>
 
-Run **`Launch IRA (debug).bat`** and read the error in the black window, or open `Runtime\ira_startup.log`. Most often `Runtime\.venv` is missing (run `Setup IRA.bat` again) or the IRA files were moved apart from each other.
+Run **`Application\tools\Launch IRA (debug).bat`** and read the error in the black window, or open `Runtime\ira_startup.log`. Most often `Runtime\.venv` is missing (run `Setup IRA.bat` again) or the IRA files were moved apart from each other.
 </details>
 
 <details>
