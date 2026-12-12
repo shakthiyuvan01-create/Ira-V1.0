@@ -48,9 +48,11 @@ python main.py
 
 | Shortcut | What it does |
 |---|---|
-| `Launch IRA.vbs` | Silent launch — no console window |
-| `Launch IRA (debug).bat` | Debug launch — shows errors in a window |
-| `Install IRA Shortcut.bat` | Creates a desktop shortcut |
+| `Setup IRA.bat` (repo root) | One-time setup: Python, packages, shortcuts, tidy folder |
+| `Launch IRA.bat` (repo root) | Silent launch via `pythonw.exe` + `launch_ira.pyw` |
+| `Install Shortcut.bat` (repo root) | Creates the Desktop and Start menu shortcuts |
+| `tools/Launch IRA (debug).bat` | Debug launch — shows errors in a window |
+| `tools/build_zip.py` | Builds `dist/IRA-Windows.zip` with only the three entry points and `Application/` |
 
 > ⚠️ **Installation Note:** some OS-specific dependencies are not bundled in `requirements.txt`.
 > If you hit a `ModuleNotFoundError`, install the missing package via `pip install <module_name>`

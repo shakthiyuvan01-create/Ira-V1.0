@@ -743,8 +743,10 @@ class EdgeTTSEngine:
             audio_bytes = loop.run_until_complete(self._synth(text))
         finally:
             loop.close()
-        if audio_bytes:
-            _play_audio_bytes(audio_bytes)
+        if not audio_bytes:
+            # Raise so callers fall through to the next voice instead of silence.
+            raise RuntimeError("Edge TTS returned no audio")
+        _play_audio_bytes(audio_bytes)
 
     async def _synth(self, text: str) -> bytes:
         import edge_tts

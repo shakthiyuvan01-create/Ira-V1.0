@@ -1,0 +1,4 @@
+{
+  "_comment": "Copy to contacts.json (kept out of git) so \"call Raju\" knows the number. Without a number IRA searches Phone Link's contacts by name.",
+  "Raju": "+91 98765 43210"
+}
