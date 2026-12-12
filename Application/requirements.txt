@@ -25,6 +25,7 @@ comtypes; sys_platform == "win32"
 pycaw; sys_platform == "win32"
 win10toast; sys_platform == "win32"
 pywinauto; sys_platform == "win32"
+pywin32; sys_platform == "win32"   # Windows voice (SAPI), the last speech fallback
 qrcode[pil]
 PyQt6
 discord.py
@@ -44,8 +45,9 @@ reportlab
 edge-tts
 miniaudio
 PyQt6-WebEngine
+yt-dlp                       # video_player: turns a YouTube link or search into a playable stream
 tinytuya
 openwakeword
-kokoro>=0.9
+kokoro>=0.9; python_version < "3.13"  # Kokoro supports Python 3.10 to 3.12 only
 soundfile
 langdetect

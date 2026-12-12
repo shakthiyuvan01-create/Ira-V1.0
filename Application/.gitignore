@@ -1,6 +1,7 @@
 # ---- Secrets — NEVER commit ----
 .env
 core/config/api_keys.json
+core/config/ui_settings.json
 core/config/firebase_config.json
 core/config/smart_home.key
 core/config/learned_rules.json
@@ -19,6 +20,7 @@ core/memory/benchmarks.json
 core/memory/chat_history.jsonl
 core/memory/clipboard_history.json
 core/memory/long_term.json
+core/memory/pronunciations.json
 memory/tasks/
 reports/
 # data/ — track database.py code, ignore generated content + db
@@ -85,3 +87,6 @@ core/persona/contacts.json
 # IRA's logo ships with the app
 !assets/logo/*.png
 !assets/logo/*.ico
+
+# ---- Build stamp written by the self-updater ----
+/version.json

@@ -3,6 +3,7 @@ import json
 import re
 import sys
 import time
+import shutil
 import subprocess
 import platform
 from pathlib import Path
@@ -58,57 +59,137 @@ def _get_macos_wifi_interface() -> str:
         pass
     return "en0" 
 
-def volume_up():
+# ── Sound ─────────────────────────────────────────────────────────────────────
+# Volume is handled as a number whenever the OS will tell IRA the current
+# level, so "louder by 30" really moves it 30 points. Media keys are only used
+# where the level cannot be read. Mute is a state, never a blind toggle, so
+# "unmute" on a machine that is already audible leaves it audible.
+
+def _as_int(value) -> int | None:
+    """Pull a whole number out of 40, 40.0, "40", "40%" or "by 40". None if absent."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return int(round(value))
+    found = re.search(r"-?\d+(?:[.,]\d+)?", str(value))
+    return int(round(float(found.group(0).replace(",", ".")))) if found else None
+
+
+def _windows_volume():
+    """IAudioEndpointVolume for the default speakers, on old and new pycaw alike.
+
+    Recent pycaw wraps the device: GetSpeakers() returns an object with an
+    EndpointVolume attribute and no Activate(). Older releases return the raw
+    COM device that still needs activating."""
+    from ctypes import cast, POINTER
+    from comtypes import CLSCTX_ALL
+    from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume
+
+    speakers = AudioUtilities.GetSpeakers()
+    ready = getattr(speakers, "EndpointVolume", None)
+    if ready is not None:
+        return ready
+    raw = getattr(speakers, "_dev", speakers)
+    return cast(raw.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None),
+                POINTER(IAudioEndpointVolume))
+
+
+def _nudge_volume(delta: int) -> None:
+    current = volume_get()
+    if current is not None:
+        volume_set(current + delta)
+        return
+    sign, size = ("+" if delta > 0 else "-"), abs(delta)
     if _OS == "Windows":
-        for _ in range(5): pyautogui.press("volumeup")
+        key = "volumeup" if delta > 0 else "volumedown"
+        for _ in range(max(1, round(size / 2))):        # one key press is 2 points
+            pyautogui.press(key)
     elif _OS == "Darwin":
         subprocess.run(["osascript", "-e",
-            "set volume output volume (output volume of (get volume settings) + 10)"],
+            f"set volume output volume (output volume of (get volume settings) {sign} {size})"],
             capture_output=True)
     else:
-        subprocess.run(["pactl", "set-sink-volume", "@DEFAULT_SINK@", "+10%"],
+        subprocess.run(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{sign}{size}%"],
             capture_output=True)
 
-def volume_down():
+
+def volume_up(step: int = 10):
+    _nudge_volume(abs(int(step)))
+
+
+def volume_down(step: int = 10):
+    _nudge_volume(-abs(int(step)))
+
+
+def is_muted() -> bool | None:
+    """True or False for the master output, or None where the OS will not say."""
+    try:
+        if _OS == "Windows":
+            return bool(_windows_volume().GetMute())
+        if _OS == "Darwin":
+            r = subprocess.run(["osascript", "-e", "output muted of (get volume settings)"],
+                               capture_output=True, text=True, timeout=5)
+            answer = r.stdout.strip().lower()
+            return {"true": True, "false": False}.get(answer)
+        r = subprocess.run(["pactl", "get-sink-mute", "@DEFAULT_SINK@"],
+                           capture_output=True, text=True, timeout=5)
+        answer = r.stdout.lower()
+        return True if "yes" in answer else False if "no" in answer else None
+    except Exception:
+        return None
+
+
+def set_muted(muted: bool) -> None:
+    muted = bool(muted)
     if _OS == "Windows":
-        for _ in range(5): pyautogui.press("volumedown")
+        try:
+            _windows_volume().SetMute(1 if muted else 0, None)
+            return
+        except Exception as e:
+            print(f"[Settings] Mute through pycaw failed, using the mute key: {e}")
+            if is_muted() is not muted:
+                pyautogui.press("volumemute")
     elif _OS == "Darwin":
         subprocess.run(["osascript", "-e",
-            "set volume output volume (output volume of (get volume settings) - 10)"],
-            capture_output=True)
+                        f"set volume output muted {'true' if muted else 'false'}"],
+                       capture_output=True)
     else:
-        subprocess.run(["pactl", "set-sink-volume", "@DEFAULT_SINK@", "-10%"],
-            capture_output=True)
+        subprocess.run(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "1" if muted else "0"],
+                       capture_output=True)
+
 
 def volume_mute():
-    if _OS == "Windows":
+    set_muted(True)
+
+
+def volume_unmute():
+    set_muted(False)
+
+
+def volume_toggle_mute():
+    state = is_muted()
+    if state is not None:
+        set_muted(not state)
+    elif _OS == "Windows":
         pyautogui.press("volumemute")
     elif _OS == "Darwin":
-        subprocess.run(["osascript", "-e", "set volume with output muted"],
-            capture_output=True)
+        subprocess.run(["osascript", "-e",
+                        "set volume output muted not (output muted of (get volume settings))"],
+                       capture_output=True)
     else:
         subprocess.run(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"],
-            capture_output=True)
+                       capture_output=True)
+
 
 def volume_get() -> int | None:
     """Current master volume 0-100, or None if this platform will not say.
 
-    Undo needs a "before" value, and reading one is cheap on every OS we
-    support. Where it is not readable the action simply is not registered as
-    undoable — a wrong undo is worse than no undo."""
+    Undo needs a "before" value. On Windows this reads the same scalar the
+    taskbar slider shows, not a dB figure converted to amplitude."""
     try:
         if _OS == "Windows":
-            import math
-            from ctypes import cast, POINTER
-            from comtypes import CLSCTX_ALL
-            from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume
-            devices   = AudioUtilities.GetSpeakers()
-            interface = devices.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None)
-            vol       = cast(interface, POINTER(IAudioEndpointVolume))
-            db        = vol.GetMasterVolumeLevel()
-            if db <= -65.0:
-                return 0
-            return max(0, min(100, round(10 ** (db / 20) * 100)))
+            return max(0, min(100, round(
+                _windows_volume().GetMasterVolumeLevelScalar() * 100)))
         if _OS == "Darwin":
             r = subprocess.run(["osascript", "-e", "output volume of (get volume settings)"],
                                capture_output=True, text=True, timeout=5)
@@ -163,28 +244,20 @@ def volume_set(value: int):
     value = max(0, min(100, int(value)))
     if _OS == "Windows":
         try:
-            import math
-            from ctypes import cast, POINTER
-            from comtypes import CLSCTX_ALL
-            from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume
-            devices   = AudioUtilities.GetSpeakers()
-            interface = devices.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None)
-            vol       = cast(interface, POINTER(IAudioEndpointVolume))
-            vol_db    = -65.25 if value == 0 else max(-65.25, 20 * math.log10(value / 100))
-            vol.SetMasterVolumeLevel(vol_db, None)
+            _windows_volume().SetMasterVolumeLevelScalar(value / 100.0, None)
             return
         except Exception as e:
-            print(f"[Settings] pycaw failed, using keypress fallback: {e}")
-            pyautogui.press("volumemute")
-            pyautogui.press("volumemute")
+            print(f"[Settings] pycaw failed, stepping with the volume keys: {e}")
+            for _ in range(50):                      # from the bottom, 2 points a press
+                pyautogui.press("volumedown")
+            for _ in range(round(value / 2)):
+                pyautogui.press("volumeup")
     elif _OS == "Darwin":
         subprocess.run(["osascript", "-e", f"set volume output volume {value}"],
             capture_output=True)
-        return
     else:
         subprocess.run(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{value}%"],
             capture_output=True)
-        return
 
 def brightness_up():
     if _OS == "Darwin":
@@ -334,6 +407,24 @@ def focus_search():
     else:               pyautogui.hotkey("ctrl", "l")
 
 def pause_video():      pyautogui.press("space")
+
+
+# ── Media keys ───────────────────────────────────────────────────────────────
+# The system media keys reach whatever is playing (Spotify, a browser tab, VLC)
+# without its window needing focus. Linux players are driven over MPRIS with
+# playerctl when it is installed, since X key names are not always mapped.
+
+def _media_key(key: str, playerctl_verb: str) -> None:
+    if _OS == "Linux" and shutil.which("playerctl"):
+        subprocess.run(["playerctl", playerctl_verb], capture_output=True, timeout=5)
+        return
+    pyautogui.press(key)
+
+
+def media_play_pause(): _media_key("playpause", "play-pause")
+def media_next():       _media_key("nexttrack", "next")
+def media_previous():   _media_key("prevtrack", "previous")
+def media_stop():       _media_key("stop", "stop")
 
 def refresh_page():
     if _OS == "Darwin": pyautogui.hotkey("command", "r")
@@ -596,14 +687,18 @@ ACTION_MAP: dict[str, callable] = {
     "volume_up":           volume_up,
     "volume_down":         volume_down,
     "mute":                volume_mute,
-    "unmute":              volume_mute,
-    "toggle_mute":         volume_mute,
+    "unmute":              volume_unmute,
+    "toggle_mute":         volume_toggle_mute,
     "brightness_up":       brightness_up,
     "brightness_down":     brightness_down,
     "sleep_display":       sleep_display,
     "screen_off":          sleep_display,
     "pause_video":         pause_video,
-    "play_pause":          pause_video,
+    "play_pause":          media_play_pause,
+    "media_play_pause":    media_play_pause,
+    "next_track":          media_next,
+    "previous_track":      media_previous,
+    "stop_media":          media_stop,
     "close_app":           close_app,
     "close_window":        close_window,
     "full_screen":         full_screen,
@@ -703,6 +798,11 @@ _ALIASES = {
     "volume_up":       ("louder", "raise volume", "turn it up", "increase volume"),
     "volume_down":     ("quieter", "lower volume", "turn it down", "decrease volume"),
     "mute":            ("silence", "sound off", "no sound"),
+    "unmute":          ("sound on", "turn the sound back on"),
+    "next_track":      ("next song", "skip song", "skip track", "next track"),
+    "previous_track":  ("previous song", "last song", "previous track", "go back a song"),
+    "play_pause":      ("pause the music", "resume the music", "play music", "pause music"),
+    "stop_media":      ("stop the music", "stop playback"),
     "brightness_up":   ("brighter", "raise brightness", "increase brightness"),
     "brightness_down": ("dimmer", "dim", "lower brightness", "decrease brightness"),
     "close_window":    ("close this", "close it"),
@@ -862,6 +962,17 @@ def computer_settings(
         except Exception as e:
             return f"Reload failed: {e}"
 
+    if action in ("volume_up", "volume_down") and _as_int(value) is not None:
+        step = max(1, min(100, abs(_as_int(value))))
+        before = volume_get()
+        (volume_up if action == "volume_up" else volume_down)(step)
+        if before is not None:
+            push_undo(f"volume ({action} {step})",
+                      lambda b=before: (volume_set(b), f"Volume back to {b}%.")[1])
+        now = volume_get()
+        return f"Volume {'raised' if action == 'volume_up' else 'lowered'} by {step}" + (
+            f", now {now}%." if now is not None else ".")
+
     if action == "scroll_up":
         scroll_up(int(value or 500))
         return "Scrolled up."
@@ -880,8 +991,10 @@ def computer_settings(
     # tell us the current value, nothing is registered — an undo that restores
     # a guess is worse than no undo at all.
     _before = None
-    if action in ("volume_up", "volume_down", "mute", "unmute", "toggle_mute"):
+    if action in ("volume_up", "volume_down"):
         _before = ("volume", volume_get())
+    elif action in ("mute", "unmute", "toggle_mute"):
+        _before = ("muted", is_muted())
     elif action in ("brightness_up", "brightness_down"):
         _before = ("brightness", brightness_get())
 
@@ -897,6 +1010,9 @@ def computer_settings(
             if kind == "volume":
                 push_undo(f"volume ({action})",
                           lambda b=old: (volume_set(b), f"Volume back to {b}%.")[1])
+            elif kind == "muted":
+                push_undo(f"sound ({action})",
+                          lambda b=old: (set_muted(b), "Sound is back the way it was.")[1])
             elif kind == "brightness":
                 push_undo(f"brightness ({action})",
                           lambda b=old: (brightness_set(b), f"Brightness back to {b}%.")[1])
@@ -911,7 +1027,7 @@ def computer_settings(
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "computer_settings",
-    "description": "Controls the computer: volume, brightness, window management, keyboard shortcuts, typing text on screen, closing apps, fullscreen, dark mode, WiFi, restart, shutdown, scrolling, tab management, zoom, screenshots, lock screen, refresh/reload page. Use for ANY single computer control command. restart, shutdown and toggle_wifi put a confirmation on the user's screen and do NOT happen until they press it — never claim they are done. Volume, brightness and dark mode can be reversed with the `undo` tool.",
+    "description": "Controls the computer: volume, mute/unmute, media playback (play/pause, next/previous track for any player), brightness, window management, keyboard shortcuts, typing text on screen, closing apps, fullscreen, dark mode, WiFi, restart, shutdown, scrolling, tab management, zoom, screenshots, lock screen, refresh/reload page. Use for ANY single computer control command. restart, shutdown and toggle_wifi put a confirmation on the user's screen and do NOT happen until they press it — never claim they are done. Volume, brightness and dark mode can be reversed with the `undo` tool.",
     "parameters": {
         "type": "OBJECT",
         "properties": {
@@ -929,7 +1045,8 @@ TOOL = {
                 "type": "STRING",
                 "description": (
                     "The exact action. Prefer this over `description` — pick one of: "
-                    "volume_up | volume_down | volume_set | mute | "
+                    "volume_up | volume_down | volume_set | mute | unmute | toggle_mute | "
+                    "play_pause | next_track | previous_track | stop_media | "
                     "brightness_up | brightness_down | sleep_display | "
                     "pause_video | close_app | close_window | full_screen | "
                     "minimize | maximize | snap_left | snap_right | "
@@ -953,7 +1070,7 @@ TOOL = {
             },
             "value": {
                 "type": "STRING",
-                "description": "Optional value: volume level 0-100, text to type, key name, etc."
+                "description": "Optional value: volume level 0-100 for volume_set, how many points for volume_up/volume_down, text to type, key name, etc."
             }
         },
         "required": []

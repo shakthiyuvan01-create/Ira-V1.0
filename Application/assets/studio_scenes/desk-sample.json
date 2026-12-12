@@ -1,0 +1,122 @@
+{
+ "version": 2,
+ "app": "IRA 3D Studio",
+ "specs": [
+  {
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "metalness": 0.1,
+   "roughness": 0.5,
+   "group": "",
+   "name": "table1",
+   "type": "table",
+   "position": [
+    0,
+    0,
+    0
+   ],
+   "color": "#b07a4a"
+  },
+  {
+   "rotation": [
+    0,
+    30,
+    0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "metalness": 0.1,
+   "roughness": 0.5,
+   "group": "",
+   "name": "pencil1",
+   "type": "pencil",
+   "position": [
+    -0.5,
+    1.18,
+    0.2
+   ],
+   "color": "#f2c14e"
+  },
+  {
+   "rotation": [
+    0,
+    -20,
+    0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "metalness": 0.1,
+   "roughness": 0.5,
+   "group": "",
+   "name": "eraser1",
+   "type": "eraser",
+   "position": [
+    0.3,
+    1.18,
+    0.3
+   ],
+   "color": "#f28fad"
+  },
+  {
+   "rotation": [
+    0,
+    0,
+    0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "metalness": 0.1,
+   "roughness": 0.5,
+   "group": "",
+   "name": "mug1",
+   "type": "mug",
+   "position": [
+    0.8,
+    1.18,
+    -0.2
+   ],
+   "color": "#e8eaf0"
+  },
+  {
+   "rotation": [
+    0,
+    180,
+    0
+   ],
+   "scale": [
+    1,
+    1,
+    1
+   ],
+   "metalness": 0.1,
+   "roughness": 0.5,
+   "group": "",
+   "name": "chair1",
+   "type": "chair",
+   "position": [
+    0,
+    0,
+    1.2
+   ],
+   "color": "#c2643a"
+  }
+ ],
+ "assets": {}
+}

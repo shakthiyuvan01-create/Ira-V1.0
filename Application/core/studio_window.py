@@ -12,6 +12,8 @@ import threading
 from pathlib import Path
 
 from PyQt6.QtCore import QCoreApplication, QObject, Qt, QTimer, QUrl, pyqtSignal, pyqtSlot
+
+from core import studio_scenes
 from PyQt6.QtWidgets import QVBoxLayout, QWidget
 
 _PAGE = Path(__file__).resolve().parents[1] / "assets" / "studio" / "index.html"
@@ -60,6 +62,26 @@ def _get_dispatcher() -> _Dispatcher:
     return _dispatcher
 
 
+class _SceneBridge(QObject):
+    """Exposed to the page as `studio` over QWebChannel: the Save / Open buttons."""
+
+    @pyqtSlot(str, str, result=str)
+    def saveScene(self, name: str, data: str) -> str:
+        try:
+            path = studio_scenes.save_scene(name, data)
+            return json.dumps({"ok": True, "name": path.stem, "path": str(path), "message": f"Saved {path.name}."})
+        except Exception as exc:  # shown in the studio status bar
+            return json.dumps({"ok": False, "message": f"Couldn't save: {exc}"})
+
+    @pyqtSlot(result=str)
+    def listScenes(self) -> str:
+        return json.dumps(studio_scenes.list_scenes())
+
+    @pyqtSlot(str, result=str)
+    def loadScene(self, name: str) -> str:
+        return studio_scenes.load_scene(name) or ""
+
+
 class StudioWindow(QWidget):
     _instance: "StudioWindow | None" = None
     show_sig = pyqtSignal(bool)
@@ -77,6 +99,14 @@ class StudioWindow(QWidget):
         self.view = QWebEngineView(self)
         layout.addWidget(self.view)
         self.view.loadFinished.connect(lambda ok: ok and self.loaded.set())
+        try:  # Save / Open buttons; the page falls back to download/upload without it
+            from PyQt6.QtWebChannel import QWebChannel
+            self._bridge = _SceneBridge(self)
+            self._channel = QWebChannel(self.view.page())
+            self._channel.registerObject("studio", self._bridge)
+            self.view.page().setWebChannel(self._channel)
+        except Exception as exc:
+            print(f"[Studio] scene bridge unavailable: {exc}")
         self.view.load(QUrl.fromLocalFile(str(_PAGE)))
         self.show_sig.connect(self._set_visible)
 
@@ -122,7 +152,7 @@ class StudioWindow(QWidget):
         """Run one scene operation, e.g. {"op": "add", "type": "cube"}."""
         raw = self._eval(f"window.Studio.run({json.dumps(json.dumps(command))})")
         result = json.loads(raw) if raw else {"ok": False, "message": "The studio returned nothing."}
-        if result.get("pending"):
+        if result.get("pending") and command.get("op") == "export":
             for _ in range(50):
                 exported = self._eval("window.Studio.takeExport()")
                 if exported:

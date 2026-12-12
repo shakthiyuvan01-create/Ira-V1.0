@@ -16,6 +16,12 @@ if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 # ─────────────────────────────────────────────────────────────────────────────
 
+# google-genai 3.x talks to Gemini API "v1" by default, where the Live API
+# (microphone transcription) does not exist: a fresh install then failed with
+# "server rejected WebSocket connection: HTTP 404". IRA is built on v1beta.
+import os as _genai_os
+_genai_os.environ.setdefault("GOOGLE_GENAI_API_VERSION", "v1beta")
+
 # ── Load .env for multi-provider support ──────────────────────────────────
 from dotenv import load_dotenv
 load_dotenv()
@@ -81,6 +87,7 @@ from actions.weather_report    import weather_action
 from actions.send_message      import send_message
 from actions.reminder          import reminder
 from actions.computer_settings import computer_settings
+from core import pronunciation, push_to_talk
 from actions.youtube_video     import youtube_video
 from actions.desktop           import desktop_control
 from actions.browser_control   import browser_control
@@ -659,7 +666,8 @@ TOOL_DECLARATIONS = [
     {
         "name": "computer_settings",
         "description": (
-            "Controls the computer: volume, brightness, window management, keyboard shortcuts, "
+            "Controls the computer: volume, mute/unmute, media playback for whatever is playing "
+            "(play/pause, next/previous track, stop), brightness, window management, keyboard shortcuts, "
             "typing text on screen, closing apps, fullscreen, dark mode, WiFi, restart, shutdown, "
             "scrolling, tab management, zoom, screenshots, lock screen, refresh/reload page. "
             "Use for ANY single computer control command."
@@ -667,9 +675,14 @@ TOOL_DECLARATIONS = [
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "action":      {"type": "STRING", "description": "The action to perform"},
+                "action":      {"type": "STRING", "description": (
+                    "The action to perform, e.g. volume_up | volume_down | volume_set | mute | unmute | "
+                    "toggle_mute | play_pause | next_track | previous_track | stop_media | "
+                    "brightness_up | brightness_down | full_screen | lock_screen | screenshot")},
                 "description": {"type": "STRING", "description": "Natural language description of what to do"},
-                "value":       {"type": "STRING", "description": "Optional value: volume level, text to type, etc."}
+                "value":       {"type": "STRING", "description": (
+                    "Optional value: volume level 0-100 for volume_set, how many points for "
+                    "volume_up/volume_down, text to type, etc.")}
             },
             "required": []
         }
@@ -1379,9 +1392,12 @@ from actions.design_3d import TOOL as _DESIGN_3D_TOOL
 from actions.knowledge_galaxy import TOOL as _KNOWLEDGE_GALAXY_TOOL
 from actions.food_nutrition import TOOL as _FOOD_NUTRITION_TOOL
 from actions.folder_organizer import TOOL as _FOLDER_ORGANIZER_TOOL
+from actions.pronunciation import TOOL as _PRONUNCIATION_TOOL
+from actions.video_player import TOOL as _VIDEO_PLAYER_TOOL
 _HANDLER_TOOLS = {t["name"]: t for t in (_SCREEN_AGENT_TOOL, _APP_CONTROL_TOOL, _PROJECT_CHECK_TOOL,
                                          _DESIGN_3D_TOOL, _FOOD_NUTRITION_TOOL, _FOLDER_ORGANIZER_TOOL,
-                                         _KNOWLEDGE_GALAXY_TOOL)}
+                                         _KNOWLEDGE_GALAXY_TOOL, _PRONUNCIATION_TOOL,
+                                         _VIDEO_PLAYER_TOOL)}
 
 try:
     # HTTPS that also trusts certifi's roots, so a Windows certificate store that
@@ -1490,7 +1506,7 @@ class JarvisLive:
         except Exception:
             pass
         self._barge_paused     = False
-        self._stt_language_hint = True   # ask Gemini for English (dropped if unsupported)
+        self._stt_language_hint = False  # Gemini Developer API rejects language_codes; the transcript filter does the work
         try:
             from core import tts as _tts_levels
             _tts_levels.set_level_hook(self.ui.set_output_level)  # orb follows IRA's voice
@@ -1847,7 +1863,8 @@ class JarvisLive:
         spoken = re.sub(r"(?:\.\s*){2,}", ". ", spoken)
         spoken = re.sub(r"\s+([,.;!?])", r"\1", spoken)
         spoken = re.sub(r"([,;:])(?=\S)", r"\1 ", spoken)
-        return re.sub(r"\s{2,}", " ", spoken).strip(" .\t\r\n")
+        spoken = re.sub(r"\s{2,}", " ", spoken).strip(" .\t\r\n")
+        return pronunciation.apply(spoken)
 
     def _speech_cancelled(self, generation: int, token: int | None = None) -> bool:
         """True once STOP, barge-in or shutdown has cancelled this utterance."""
@@ -1859,11 +1876,23 @@ class JarvisLive:
 
     def _speak_configured_tts(self, text: str, config: dict, generation: int,
                               token: int | None = None) -> None:
-        """Run the cached configured TTS engine, then fall back to local SAPI."""
+        """Run the configured TTS engine; fall back to Edge voice, then local SAPI.
+
+        Kokoro is never waited for: on a fresh install its first load downloads
+        about 330 MB, which used to leave IRA silent for minutes (and retried on
+        every reply when the download failed). It now loads in the background
+        and the other voices speak until it is ready.
+        """
         from core import tts as _tts
         token = _tts.use_token(token)
+        engine_name = str(config.get("tts_engine", "edgetts")).strip().lower()
         try:
-            player = self._get_configured_tts_player(config)
+            if engine_name == "kokoro":
+                player = self._kokoro_player_if_ready(config)
+                if player is None:
+                    raise RuntimeError(self._kokoro_status_note())
+            else:
+                player = self._get_configured_tts_player(config)
             if self._speech_cancelled(generation, token):
                 return
             with self._tts_lock:
@@ -1881,24 +1910,49 @@ class JarvisLive:
                 finally:
                     self.set_speaking(False)
         except Exception as e:
-            print(f"[TTS] Configured {config.get('tts_engine', 'voice')} failed: {e}")
+            print(f"[TTS] Configured {engine_name or 'voice'} unavailable: {e}")
 
-        # Keep speech available when the configured cloud TTS provider is down
-        # (for example, Fish Audio rejecting a request for billing). A local
-        # Windows voice avoids waiting on another network TTS service.
+        if self._speech_cancelled(generation, token):
+            return
+        # Edge voice needs no download, so it works on a fresh install while
+        # Kokoro is still loading. The local Windows voice is the last resort.
+        if engine_name != "edgetts" and self._speak_edge_fallback(text, generation, token):
+            return
         if not self._speech_cancelled(generation, token):
             self._speak_windows_sapi(text)
 
-    def _get_configured_tts_player(self, config: dict):
-        """Create the configured engine once and reuse its loaded model."""
-        from core.tts import create_tts_player
+    def _speak_edge_fallback(self, text: str, generation: int, token: int | None = None) -> bool:
+        """Speak with the free Edge neural voice. False if it could not be used."""
+        from core import tts as _tts
+        try:
+            engine = _tts.EdgeTTSEngine(voice="en-US-AriaNeural")
+            with self._tts_lock:
+                if self._speech_cancelled(generation, token):
+                    return True
+                self.set_speaking(True)
+                try:
+                    engine.speak(text)
+                finally:
+                    self.set_speaking(False)
+            return True
+        except Exception as e:
+            print(f"[TTS] Edge voice fallback failed: {e}")
+            return False
 
-        signature = (
+    @staticmethod
+    def _tts_signature(config: dict) -> tuple:
+        return (
             str(config.get("tts_engine", "edgetts")).lower(),
             str(config.get("tts_voice", "")),
             float(config.get("tts_speed", 1.0)),
             str(config.get("fish_audio_model_id", "")),
         )
+
+    def _get_configured_tts_player(self, config: dict):
+        """Create the configured engine once and reuse its loaded model."""
+        from core.tts import create_tts_player
+
+        signature = self._tts_signature(config)
         with self._tts_engine_lock:
             if (
                 self._configured_tts_player is None
@@ -1908,16 +1962,81 @@ class JarvisLive:
                 self._configured_tts_signature = signature
             return self._configured_tts_player
 
+    def _kokoro_player_if_ready(self, config: dict):
+        """The loaded Kokoro player, or None while it loads in the background.
+
+        After a failed load (no internet, missing package) Kokoro is not tried
+        again for 10 minutes, so each reply goes straight to the next voice.
+        """
+        signature = self._tts_signature(config)
+        with self._tts_engine_lock:
+            if (
+                self._configured_tts_player is not None
+                and self._configured_tts_signature == signature
+            ):
+                return self._configured_tts_player
+            if getattr(self, "_kokoro_loading", False):
+                return None
+            if time.monotonic() < getattr(self, "_kokoro_retry_after", 0.0):
+                return None
+            self._kokoro_loading = True
+        threading.Thread(
+            target=self._load_kokoro_background,
+            args=(dict(config), signature),
+            daemon=True,
+            name="IRA-Kokoro-Load",
+        ).start()
+        return None
+
+    def _load_kokoro_background(self, config: dict, signature: tuple) -> None:
+        """Load (and on first run download) Kokoro without holding the voice locks."""
+        from core.tts import create_tts_player
+        try:
+            print("[TTS] Loading Kokoro voice in the background (first run downloads ~330 MB)...")
+            player = create_tts_player(config)
+            with self._tts_engine_lock:
+                self._configured_tts_player = player
+                self._configured_tts_signature = signature
+            self._kokoro_error = ""
+            print("[TTS] Kokoro voice ready.")
+            try:
+                self.ui.write_log("SYS: Kokoro voice is ready.")
+            except Exception:
+                pass
+        except Exception as e:
+            self._kokoro_error = str(e).splitlines()[0][:160] if str(e) else type(e).__name__
+            self._kokoro_retry_after = time.monotonic() + 600.0
+            print(f"[TTS] Kokoro voice could not load: {e}")
+            try:
+                self.ui.write_log(
+                    f"SYS: Kokoro voice could not load ({self._kokoro_error}); "
+                    "using the Edge / Windows voice instead."
+                )
+            except Exception:
+                pass
+        finally:
+            self._kokoro_loading = False
+
+    def _kokoro_status_note(self) -> str:
+        if getattr(self, "_kokoro_loading", False):
+            return "Kokoro is still loading"
+        error = getattr(self, "_kokoro_error", "")
+        return f"Kokoro failed to load: {error}" if error else "Kokoro is not loaded yet"
+
     def _prewarm_configured_tts(self) -> None:
         """Warm the configured engine or its local Kokoro fallback at startup."""
         try:
             cfg_path = BASE_DIR / "core" / "config" / "api_keys.json"
             import json as _json
             config = _json.loads(cfg_path.read_text(encoding="utf-8"))
-            if str(config.get("tts_engine", "")).strip().lower() == "gemini":
-                fallback_config = dict(config, tts_engine="kokoro", tts_voice="af_heart")
-                self._get_configured_tts_player(fallback_config)
-                print("[TTS] Local female fallback voice ready.")
+            engine_name = str(config.get("tts_engine", "")).strip().lower()
+            if engine_name in {"gemini", "kokoro"}:
+                kokoro_config = (
+                    dict(config, tts_engine="kokoro", tts_voice="af_heart")
+                    if engine_name == "gemini" else config
+                )
+                # Starts the background load; replies use other voices meanwhile.
+                self._kokoro_player_if_ready(kokoro_config)
             else:
                 self._get_configured_tts_player(config)
                 print("[TTS] Configured voice ready.")
@@ -2816,6 +2935,18 @@ class JarvisLive:
             text = str(error)
             if (any(m in text.upper() for m in ("429", "RESOURCE_EXHAUSTED", "QUOTA"))
                     and "GEMINI_QUOTA_COOLDOWN_ACTIVE" not in text):
+                # Try each backup key saved in Settings before cooling down.
+                from core.settings_store import gemini_keys, rotate_gemini_key
+                for _ in range(max(0, len(gemini_keys()) - 1)):
+                    if not rotate_gemini_key():
+                        break
+                    self.ui.write_log("SYS: Gemini key quota reached; switched to a backup key.")
+                    try:
+                        return await self._chat_with_gemini_tools(messages)
+                    except Exception as retry_error:
+                        text = str(retry_error)
+                        if not any(m in text.upper() for m in ("429", "RESOURCE_EXHAUSTED", "QUOTA")):
+                            raise
                 delay = _gemini_retry_delay_seconds(text)
                 self._gemini_tool_quota_until = time.monotonic() + delay
                 try:
@@ -4461,9 +4592,59 @@ class JarvisLive:
                 print(f"[Dashboard] Command error: {e}")
                 await asyncio.sleep(0.5)
 
+    # Live models for microphone transcription, tried in order: (model, reply modality).
+    _GEMINI_MIC_MODELS = (
+        ("gemini-3.5-transcribe-live", "TEXT"),
+        ("gemini-3.8-live", "AUDIO"),
+        ("gemini-2.5-flash-native-audio-latest", "AUDIO"),
+    )
+
+    def _gemini_mic_models(self) -> list[tuple[str, str]]:
+        """Microphone Live models; a "gemini_live_model" in api_keys.json goes first."""
+        models = list(self._GEMINI_MIC_MODELS)
+        try:
+            with open(API_CONFIG_PATH, "r", encoding="utf-8") as f:
+                custom = str(json.load(f).get("gemini_live_model", "") or "").strip()
+        except Exception:
+            custom = ""
+        if custom.startswith("models/"):
+            custom = custom[len("models/"):]
+        if custom:
+            models = [m for m in models if m[0] != custom]
+            models.insert(0, (custom, "TEXT" if "transcribe" in custom else "AUDIO"))
+        return models
+
+    @staticmethod
+    def _gemini_mic_model_missing(error: Exception) -> bool:
+        """True when the Live API rejected the model itself (404 / not found / unsupported)."""
+        message = str(error).lower()
+        return (
+            "404" in message
+            or "not found" in message
+            or "is not supported" in message
+            or ("unsupported" in message and "model" in message)
+        )
+
     async def _run_gemini_microphone(self) -> None:
         """Stream the Windows default microphone to Gemini transcription."""
         from core.audio_devices import MicStream
+
+        live_session: dict = {}
+
+        def on_talk_key(held: bool) -> None:
+            # Releasing the push-to-talk key closes the microphone mid-stream;
+            # tell the transcriber the utterance is over instead of letting it
+            # wait for silence that will never arrive.
+            session, loop = live_session.get("session"), live_session.get("loop")
+            if held or session is None or loop is None:
+                return
+            try:
+                asyncio.run_coroutine_threadsafe(
+                    session.send_realtime_input(audio_stream_end=True), loop)
+            except Exception as e:
+                print(f"[PushToTalk] could not end the utterance: {e}")
+
+        push_to_talk.on_change(on_talk_key)
 
         while True:
             mic = None
@@ -4480,6 +4661,8 @@ class JarvisLive:
             def mic_open_to_user() -> bool:
                 """Send audio for transcription unless it would only be IRA's own voice."""
                 if self.ui.muted or self._closing:
+                    return False
+                if not push_to_talk.mic_allowed():
                     return False
                 if not self._is_speaking:
                     return True
@@ -4499,6 +4682,8 @@ class JarvisLive:
 
             def on_audio(frame, _frames, _time_info, _status) -> None:
                 if self.ui.muted or self._closing:
+                    return
+                if not push_to_talk.mic_allowed():
                     return
                 try:
                     event = vad.process(frame, echo_ref=_tts.recent_output_rms())
@@ -4539,14 +4724,28 @@ class JarvisLive:
                 except RuntimeError:
                     pass
 
+            mic_models = self._gemini_mic_models()
+            mic_index = getattr(self, "_gemini_mic_model_index", 0) % len(mic_models)
+            mic_model, mic_modality = mic_models[mic_index]
             try:
-                client = genai.Client(api_key=_get_api_key())
+                # Pinned to v1beta: the Live API is not served on "v1", which
+                # google-genai 3.x uses by default (HTTP 404 on a fresh install).
+                client = genai.Client(
+                    api_key=_get_api_key(),
+                    http_options=types.HttpOptions(api_version="v1beta"),
+                )
                 config = types.LiveConnectConfig(
-                    response_modalities=["TEXT"],
+                    # The transcribe model answers in text; the native-audio
+                    # fallbacks only accept AUDIO (their replies are ignored,
+                    # IRA only reads the user's transcript).
+                    response_modalities=[mic_modality],
+                    # No language_codes: the Gemini Developer API only accepts
+                    # the empty config, so English-only listening relies on
+                    # the transcript filter (_passes_language_gate).
                     input_audio_transcription=self._transcription_config(),
                 )
                 async with client.aio.live.connect(
-                    model="gemini-3.5-transcribe-live",
+                    model=mic_model,
                     config=config,
                 ) as session:
                     mic = MicStream(
@@ -4559,8 +4758,10 @@ class JarvisLive:
                     )
                     mic.start()
                     self._mic_stream = mic
+                    live_session.update(session=session, loop=loop)
                     self.ui.write_log(
                         "SYS: Gemini microphone connected; listening on the Windows default input."
+                        + (f" (model {mic_model})" if mic_index else "")
                     )
 
                     async def send_microphone_audio() -> None:
@@ -4590,15 +4791,20 @@ class JarvisLive:
             except Exception as e:
                 if self._closing:
                     return
-                if self._stt_language_hint and "language" in str(e).lower():
-                    # This SDK / API version rejects the English hint; the
-                    # transcript filter still keeps IRA English-only.
-                    self._stt_language_hint = False
-                    print(f"[Gemini microphone] English hint not supported, retrying without it: {e}")
-                    continue
-                print(f"[Gemini microphone] {e}")
-                self.ui.write_log(f"SYS: Gemini microphone reconnecting: {e}")
-                await asyncio.sleep(5)
+                print(f"[Gemini microphone] {mic_model}: {e}")
+                if self._gemini_mic_model_missing(e) and len(mic_models) > 1:
+                    # This key or region cannot use this Live model: try the next one.
+                    self._gemini_mic_model_index = (mic_index + 1) % len(mic_models)
+                    next_model = mic_models[self._gemini_mic_model_index][0]
+                    self.ui.write_log(
+                        f"SYS: Gemini microphone model {mic_model} is not available "
+                        f"for this API key; trying {next_model}."
+                    )
+                    # A full round of failures waits longer before retrying.
+                    await asyncio.sleep(30 if self._gemini_mic_model_index == 0 else 1)
+                else:
+                    self.ui.write_log(f"SYS: Gemini microphone reconnecting: {e}")
+                    await asyncio.sleep(5)
             finally:
                 if sender:
                     sender.cancel()
@@ -4606,6 +4812,7 @@ class JarvisLive:
                 if mic:
                     mic.stop()
                 self._mic_stream = None
+                live_session.clear()
 
 
     # ── main loop (text chat + neural voice) ────────────────────────────────────
@@ -4634,6 +4841,10 @@ class JarvisLive:
         self._routine_engine = attach_routines(self)
         self._routine_ready = True
         session_started(awake=True)
+
+        ptt_note = push_to_talk.start()
+        if ptt_note:
+            self.ui.write_log(ptt_note)
 
         # The microphone uses the OS default input and only streams while
         # unmuted. Gemini's transcription is handed to the existing chat path.
