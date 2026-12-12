@@ -289,6 +289,8 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     print(f"Fetching IRA's offline voice (Kokoro, about {APPROX_TOTAL_MB} MB, one time only)…")
     if not download(show, args.voice):
+        if not kokoro_installed():
+            return 1
         print("\nThe voice did not finish downloading. IRA still works and will try again "
               "during first-run setup.")
         return 1
