@@ -126,6 +126,7 @@ COLLECT_ALL = [
     "edge_tts", "miniaudio", "soundfile", "sounddevice", "pycaw", "comtypes",
     "pywinauto", "win10toast", "duckduckgo_search", "kasa", "tinytuya",
     "composio", "google.genai", "googleapiclient", "youtube_transcript_api",
+    "kernels",  # transformers imports it; it reads python_depends.json at import
 ]
 for pkg in COLLECT_ALL:
     try:
@@ -195,7 +196,9 @@ if os.name == "nt":
 
 a = Analysis(
     [str(SPEC_DIR / "ira_launcher.py")],
-    pathex=[str(APP)],
+    # core/ too: run as a script, main.py puts its own folder on sys.path and some
+    # modules rely on that (e.g. "from config import is_windows" = core/config).
+    pathex=[str(APP), str(APP / "core")],
     binaries=binaries,
     datas=datas,
     hiddenimports=sorted(set(hiddenimports)),

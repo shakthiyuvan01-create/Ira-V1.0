@@ -182,8 +182,12 @@ def main() -> None:
     _ensure_streams()
 
     app_dir = _app_dir()
-    if app_dir not in sys.path:
-        sys.path.insert(0, app_dir)
+    # Same import roots as "python core/main.py": the script's own folder
+    # (core/, so "import config" finds core/config) and Application/.
+    for p in (os.path.join(app_dir, "core"), app_dir):  # app_dir ends up first
+        if p in sys.path:
+            sys.path.remove(p)
+        sys.path.insert(0, p)
     os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 
     args = sys.argv[1:]
