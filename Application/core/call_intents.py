@@ -150,7 +150,8 @@ class _Steps:
         from core import screenview
         deadline = time.monotonic() + timeout
         while True:
-            view = screenview.look(budget_s=1.5)
+            # Phone Link is a WinUI app whose tree can take 2-3 s to read on this PC.
+            view = screenview.look(budget_s=3.5)
             for name in names:
                 hit = view.first(name, roles=roles) if roles else view.first(name)
                 if hit is not None:
@@ -186,8 +187,8 @@ def _in_call(steps: _Steps, timeout: float = 6.0) -> bool:
     return steps.find(_IN_CALL, timeout) is not None
 
 
-_NOT_CONNECTED = ("Just connect your device", "Get started", "Connecting", "Unable to connect",
-                  "Reconnect", "Not connected")
+_NOT_CONNECTED = ("Just connect your device", "Make and receive calls from your PC", "Connecting",
+                  "Unable to connect", "Not connected")
 
 
 def _phone_link(name: str, number: str, steps: _Steps, log: Callable[[str], None]) -> tuple[bool, str]:
@@ -199,6 +200,8 @@ def _phone_link(name: str, number: str, steps: _Steps, log: Callable[[str], None
     # shortcut (Ctrl+1) and fall back to clicking the tab.
     steps.press("ctrl+1")
     time.sleep(0.6)
+    if steps.find(_NOT_CONNECTED, 3.0) is not None:
+        raise PhoneNotConnected()
     entry_names = ("Search your contacts", "Search contacts", "Enter a name or number",
                    "Search", "Dial pad", "Phone number")
     search = steps.find(entry_names, 3.0, roles=("edit",))
@@ -208,7 +211,7 @@ def _phone_link(name: str, number: str, steps: _Steps, log: Callable[[str], None
             steps.click(tab)
         search = steps.find(entry_names, 3.0, roles=("edit",))
     if search is None:
-        if steps.find(_NOT_CONNECTED, 1.0) is not None:
+        if steps.find(_NOT_CONNECTED, 3.0) is not None:
             raise PhoneNotConnected()
         return False, "I could not find Phone Link's dialler"
     steps.type(number or name, search)

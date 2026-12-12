@@ -2,7 +2,8 @@
 setlocal
 title IRA setup
 rem  One-time setup for IRA on a new Windows PC. Safe to run again at any time.
-rem  Installs Python if needed, creates Runtime\.venv, installs IRA's packages,
+rem  Installs Python if needed, creates Runtime\.venv, installs IRA's packages
+rem  and offline voice,
 rem  makes the Desktop and Start menu shortcuts, and tidies the folder so only
 rem  "Setup IRA", "Launch IRA" and "Install Shortcut" are left in view.
 rem
@@ -17,7 +18,7 @@ echo.
 
 if exist "%PYV%" goto have_venv
 
-echo [1/5] Looking for Python 3.11 or 3.12...
+echo [1/6] Looking for Python 3.11 or 3.12...
 call :find_python
 if defined PY goto make_venv
 where winget >nul 2>nul
@@ -38,7 +39,7 @@ popd
 exit /b 1
 
 :make_venv
-echo [2/5] Creating IRA's private Python environment...
+echo [2/6] Creating IRA's private Python environment...
 if not exist "Runtime" mkdir "Runtime"
 "%PY%" %PYARGS% -m venv "Runtime\.venv"
 if not exist "%PYV%" (
@@ -50,11 +51,11 @@ if not exist "%PYV%" (
 goto install
 
 :have_venv
-echo [1/5] Python is ready.
-echo [2/5] IRA's Python environment already exists.
+echo [1/6] Python is ready.
+echo [2/6] IRA's Python environment already exists.
 
 :install
-echo [3/5] Installing IRA's packages. This is the slow part...
+echo [3/6] Installing IRA's packages. This is the slow part...
 "%PYV%" -m pip install --upgrade pip --disable-pip-version-check -q
 "%PYV%" -m pip install -r "Application\requirements.txt" --disable-pip-version-check
 if errorlevel 1 (
@@ -65,10 +66,17 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo [4/5] Installing the browser IRA uses for web tasks...
+echo [4/6] Installing the browser IRA uses for web tasks...
 "%PYV%" -m playwright install chromium
 
-echo [5/5] Making the IRA shortcuts and tidying this folder...
+echo [5/6] Downloading IRA's offline voice (Kokoro, about 330 MB)...
+"%PYV%" "Application\core\kokoro_setup.py"
+if errorlevel 1 (
+  echo   The voice download did not finish. IRA still works with its online voice,
+  echo   and will finish the download during first-run setup.
+)
+
+echo [6/6] Making the IRA shortcuts and tidying this folder...
 "%PYV%" "Application\tools\make_shortcut.py"
 "%PYV%" "Application\tools\tidy_folder.py"
 

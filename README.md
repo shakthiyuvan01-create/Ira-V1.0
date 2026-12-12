@@ -72,8 +72,9 @@ Double-click **`Setup IRA.bat`**. It:
 1. creates a private Python environment for IRA in `Runtime\.venv`,
 2. installs everything IRA needs from `Application\requirements.txt`,
 3. installs the web browser IRA uses for web tasks,
-4. puts an **IRA** shortcut on your Desktop and in the Start menu,
-5. tidies the folder so only **Setup IRA**, **Launch IRA** and **Install Shortcut** are left in view.
+4. downloads IRA's offline voice (Kokoro, about 330 MB) so IRA can speak from the very first reply,
+5. puts an **IRA** shortcut on your Desktop and in the Start menu,
+6. tidies the folder so only **Setup IRA**, **Launch IRA** and **Install Shortcut** are left in view.
 
 If Python 3.11 isn't installed, it installs it for you first with `winget` (or opens the download page if it can't). It takes 5 to 15 minutes. If Windows asks "Do you want to allow this app…", click **Yes**.
 
@@ -87,6 +88,7 @@ py -3.11 -m venv Runtime\.venv
 Runtime\.venv\Scripts\python.exe -m pip install --upgrade pip
 Runtime\.venv\Scripts\python.exe -m pip install -r Application\requirements.txt
 Runtime\.venv\Scripts\python.exe -m playwright install chromium
+Runtime\.venv\Scripts\python.exe Application\core\kokoro_setup.py
 "Install Shortcut.bat"
 ```
 </details>
@@ -96,6 +98,14 @@ Runtime\.venv\Scripts\python.exe -m playwright install chromium
 - Double-click the **IRA** icon on your Desktop or in the Start menu, or **Launch IRA** in the IRA folder. IRA starts quietly, with no black window. Setup also offers to start it for you when it finishes.
 - If IRA closes while starting, a message shows the error. To watch everything IRA prints, run `Application\tools\Launch IRA (debug).bat` (it's in the hidden part of the folder).
 - Optional: to start IRA automatically when Windows starts, run `Runtime\.venv\Scripts\python.exe Application\startup.py` (undo with `--disable`), or use **Settings → Profile → Auto-start**.
+
+### Staying up to date
+
+IRA updates itself. A few seconds after it starts, and every 3 hours while it is open, it checks GitHub for a newer build and downloads it in the background. A small card then offers **Restart now**; if you pick **Later**, the update installs by itself when you close IRA. Your keys, memory and personal files are never overwritten, and if anything goes wrong the previous version is restored.
+
+- To update right away, or to bring an IRA installed **before December 2026** up to date once, close IRA and double-click **`Update IRA.bat`** (after setup it is in the hidden part of the IRA folder; tick **View → Show → Hidden items** to see it).
+- To turn automatic updates off, add `"auto_update": false` to `Application\core\config\ui_settings.json`.
+- What happened during the last update is in `Runtime\updates\update.log`.
 
 ---
 

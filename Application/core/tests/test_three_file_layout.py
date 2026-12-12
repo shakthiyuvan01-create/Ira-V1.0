@@ -16,7 +16,8 @@ def _load(name):
 
 def test_only_three_launchers_at_root():
     scripts = {p.name for p in REPO.iterdir() if p.suffix.lower() in {".bat", ".cmd", ".vbs"}}
-    assert scripts == ENTRY
+    # "Update IRA.bat" stays for the self-updater; tidy_folder hides it with the rest.
+    assert ENTRY <= scripts <= ENTRY | {"Update IRA.bat"}
 
 
 def test_launchers_avoid_powershell_and_vbscript():

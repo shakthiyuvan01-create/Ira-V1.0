@@ -2,7 +2,8 @@
 
 "Ira, open 3D studio", then "add a red sphere", "move it up 2", "rotate the cube 45
 degrees", "make it metallic", "duplicate it", "delete the sphere", "undo",
-"save the scene as robot", "export as GLB". Designs and exports are saved in
+"save the scene as robot", "export as GLB", "import C:\\models\\chair.glb".
+Scenes are saved in Application/assets/studio_scenes; exports go to
 Application/Data/3D Studio (ignored by Git) unless a full path is given.
 """
 from __future__ import annotations
@@ -14,6 +15,8 @@ import time
 from pathlib import Path
 
 OUT_DIR = Path(__file__).resolve().parents[1] / "Data" / "3D Studio"
+MODEL_SUFFIXES = (".glb", ".gltf", ".obj", ".fbx")
+MAX_IMPORT_BYTES = 200 * 1024 * 1024
 
 
 def _studio():
@@ -34,6 +37,26 @@ def _target_path(name: str, suffix: str) -> Path:
     return OUT_DIR / f"{stem}{suffix}"
 
 
+def _import_command(raw: str) -> dict:
+    """Read a 3D model (and, for .gltf, the files it points to) for the studio."""
+    path = Path(str(raw).strip().strip('"'))
+    if not path.is_file():
+        raise RuntimeError(f"there is no file at {path}")
+    if path.suffix.lower() not in MODEL_SUFFIXES:
+        raise RuntimeError("I can import .glb, .gltf, .obj and .fbx files")
+    files = [path]
+    if path.suffix.lower() == ".gltf":
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        for item in doc.get("buffers", []) + doc.get("images", []):
+            uri = item.get("uri", "")
+            if uri and not uri.startswith("data:") and (path.parent / uri).is_file():
+                files.append(path.parent / uri)
+    if sum(f.stat().st_size for f in files) > MAX_IMPORT_BYTES:
+        raise RuntimeError("that model is over 200 MB")
+    return {"op": "import", "main": path.name,
+            "files": {f.name: base64.b64encode(f.read_bytes()).decode("ascii") for f in files}}
+
+
 def design_3d(parameters: dict | None = None, player=None) -> str:
     p = dict(parameters or {})
     action = (p.pop("action", "") or "open").strip().lower()
@@ -50,10 +73,9 @@ def design_3d(parameters: dict | None = None, player=None) -> str:
         if action in ("save", "export"):
             fmt = "json" if action == "save" else str(p.get("format") or "glb").lower()
             if action == "save":
+                from core import studio_scenes
                 result = studio.run({"op": "save"})
-                path = _target_path(p.get("path") or p.get("name") or "", ".json")
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(result.get("data", "{}"), encoding="utf-8")
+                path = studio_scenes.save_scene(p.get("path") or p.get("name") or "", result.get("data", "{}"))
                 return f"Saved the scene to {path}."
             result = studio.run({"op": "export", "format": fmt})
             exported = result.get("export")
@@ -68,12 +90,17 @@ def design_3d(parameters: dict | None = None, player=None) -> str:
             return f"Exported the design to {path}."
 
         if action == "load":
-            path = Path(str(p.get("path") or "").strip('"'))
-            if not path.is_file():
-                path = _target_path(p.get("path") or p.get("name") or "", ".json")
-            if not path.is_file():
-                return f"I can't find a saved scene at {path}."
+            from core import studio_scenes
+            wanted = p.get("path") or p.get("name") or ""
+            candidates = [Path(str(wanted).strip('"')), studio_scenes.scene_path(wanted),
+                          _target_path(wanted, ".json")]          # older saves lived in Data/3D Studio
+            path = next((c for c in candidates if c.is_file()), None)
+            if path is None:
+                return f"I can't find a saved scene called {wanted or 'that'}."
             return studio.run({"op": "load", "data": path.read_text(encoding="utf-8")})["message"]
+
+        if action == "import":
+            return studio.run(_import_command(p.get("path") or p.get("name") or ""))["message"]
 
         command = {"op": {"move": "transform", "rotate": "transform", "scale": "transform",
                           "color": "material", "remove": "delete"}.get(action, action)}
@@ -93,7 +120,9 @@ TOOL = {
     "name": "design_3d",
     "description": (
         "IRA 3D Studio, a separate window for designing 3D scenes by voice. Actions: open, close, "
-        "add (type: cube, sphere, cylinder, cone, plane, torus, light; optional color, count, name), "
+        "add (type: cube, sphere, cylinder, cone, plane, torus, light, or a ready-made object: pencil, "
+        "eraser, mug, chair, table, car, rocket, tree; optional color, count, name), "
+        "import (path to a .glb, .gltf, .obj or .fbx file: brings any other 3D object into the scene), "
         "transform (target; move: up/down/left/right/forward/back with amount; rotate degrees with axis "
         "x/y/z; scale factor; size), material (target; color; metalness 0-1; roughness 0-1), delete, "
         "duplicate, select, rename (name), group (targets, name), camera (view: front/top/side/back/reset), "
@@ -104,7 +133,7 @@ TOOL = {
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "action": {"type": "STRING", "description": "open | add | transform | material | delete | duplicate | select | rename | group | camera | undo | redo | clear | list | save | load | export | close"},
+            "action": {"type": "STRING", "description": "open | add | import | transform | material | delete | duplicate | select | rename | group | camera | undo | redo | clear | list | save | load | export | close"},
             "type": {"type": "STRING", "description": "Shape for add"},
             "target": {"type": "STRING", "description": "Object to change: name, type, group, 'it' or 'all'"},
             "targets": {"type": "STRING", "description": "Objects for group, comma separated"},
@@ -121,7 +150,7 @@ TOOL = {
             "roughness": {"type": "NUMBER", "description": "0 to 1"},
             "view": {"type": "STRING", "description": "Camera view"},
             "format": {"type": "STRING", "description": "glb or obj"},
-            "path": {"type": "STRING", "description": "Full file path for save, load or export"},
+            "path": {"type": "STRING", "description": "Full file path for save, load, export or import"},
         },
         "required": ["action"],
     },

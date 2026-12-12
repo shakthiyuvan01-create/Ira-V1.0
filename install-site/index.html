@@ -146,19 +146,21 @@
   <h3 class="easy">The easy way: one double-click</h3>
   <ol class="do">
     <li>Open your <code>IRA</code> folder and <strong>double-click</strong> <code>Setup IRA.bat</code>.</li>
-    <li>A black window opens and installs everything IRA needs, then puts an <strong>IRA icon on your desktop</strong>. Lots of text scrolling past is normal.</li>
+    <li>A black window opens and installs everything IRA needs, downloads IRA's offline voice (about 330 MB, with a progress bar), then puts an <strong>IRA icon on your desktop</strong>. Lots of text scrolling past is normal.</li>
     <li>Wait until it says <strong>Setup finished!</strong>, then press any key to close it.</li>
   </ol>
   <figure><img src="assets/steps/pip-install.svg" alt="Setup window installing IRA's packages" loading="lazy" width="640" height="260"><figcaption>Takes 5–15 minutes. Wait for <em>Setup finished!</em></figcaption></figure>
   <div class="callout warn">Windows says <strong>"Part of this app has been blocked"</strong> or <strong>Smart App Control</strong> blocked <code>Setup IRA.bat</code>? There's no Run anyway button for this one. See <a href="#sac">Smart App Control blocked IRA</a>.</div>
   <div class="callout tip">If it says <strong>Python was not found</strong>, go back to step 1 and make sure you ticked "Add python.exe to PATH". If it says <strong>Some packages failed</strong>, check your internet and double-click <code>Setup IRA.bat</code> again; it carries on from where it stopped.</div>
+  <div class="callout tip">If the <strong>voice download</strong> didn't finish, setup still completes. IRA downloads the voice during first-run setup, with a progress bar at the top of the welcome window. The offline voice needs Python 3.10 to 3.12. On Python 3.13, IRA uses its online voice instead.</div>
   <details class="explain">
     <summary>Prefer typing commands? (the manual way)</summary>
     <p>Open the <code>IRA</code> folder, click the <strong>address bar</strong> at the top, type <code>powershell</code> and press <kbd>Enter</kbd>. Then paste these one at a time:</p>
     <pre><code>py -3.11 -m venv Runtime\.venv
 Runtime\.venv\Scripts\python.exe -m pip install --upgrade pip
 Runtime\.venv\Scripts\python.exe -m pip install -r Application\requirements.txt
-Runtime\.venv\Scripts\python.exe -m playwright install chromium</code></pre>
+Runtime\.venv\Scripts\python.exe -m playwright install chromium
+Runtime\.venv\Scripts\python.exe Application\core\kokoro_setup.py</code></pre>
   </details>
   <label class="done-check"><input type="checkbox" data-done="3"> I finished this step</label>
 </section>
