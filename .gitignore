@@ -5,3 +5,8 @@ Branding/
 # Local scratch and generated output
 tmp/
 output/
+
+# Windows .exe build output (packaging/windows)
+build/
+dist/
+Application/models/

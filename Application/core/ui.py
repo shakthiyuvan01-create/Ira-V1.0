@@ -4769,10 +4769,14 @@ class MainWindow(QMainWindow):
             if currently_on:
                 winreg.DeleteValue(reg, "IRA")
             else:
-                script = str(Path(__file__).resolve().parent / "main.py")
-                pythonw = Path(sys.executable).parent / "pythonw.exe"
-                exe = str(pythonw if pythonw.exists() else sys.executable)
-                winreg.SetValueEx(reg, "IRA", 0, winreg.REG_SZ, f'"{exe}" "{script}"')
+                if getattr(sys, "frozen", False):   # installed IRA.exe
+                    cmd = f'"{sys.executable}"'
+                else:
+                    script = str(Path(__file__).resolve().parent / "main.py")
+                    pythonw = Path(sys.executable).parent / "pythonw.exe"
+                    exe = str(pythonw if pythonw.exists() else sys.executable)
+                    cmd = f'"{exe}" "{script}"'
+                winreg.SetValueEx(reg, "IRA", 0, winreg.REG_SZ, cmd)
             winreg.CloseKey(reg)
             return not currently_on
         except Exception as e:
