@@ -285,6 +285,7 @@ UI_DEFAULTS = {
     "ambient_glow":  True,        # coloured background light behind the HUD
     "hud_quality":   "balanced",  # low | balanced | high  -> particle count
     "hud_fps":       "balanced",  # saver | balanced | smooth -> frame interval
+    "auto_update":   True,        # core/updater.py: download and install new builds
 }
 
 HUD_PARTICLES = {"low": 450, "balanced": 900, "high": 1400}
@@ -309,7 +310,7 @@ def load_ui_prefs() -> dict:
             v = default
         elif k == "hud_fps" and v not in HUD_INTERVALS:
             v = default
-        elif k == "ambient_glow":
+        elif k in ("ambient_glow", "auto_update"):
             v = bool(v)
         prefs[k] = v
     return prefs

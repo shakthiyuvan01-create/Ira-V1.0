@@ -75,6 +75,14 @@ Runtime\.venv\Scripts\python.exe -m playwright install chromium
 - **After that**, use the **IRA** icon on your Desktop (or `Launch IRA.vbs`), which starts IRA quietly.
 - Optional: to start IRA automatically when Windows starts, run `Runtime\.venv\Scripts\python.exe Application\startup.py` (undo with `--disable`), or use **Settings → Profile → Auto-start**.
 
+### Staying up to date
+
+IRA updates itself. A few seconds after it starts, and every 3 hours while it is open, it checks GitHub for a newer build and downloads it in the background. A small card then offers **Restart now**; if you pick **Later**, the update installs by itself when you close IRA. Your keys, memory and personal files are never overwritten, and if anything goes wrong the previous version is restored.
+
+- To update right away, or to bring an IRA installed **before December 2026** up to date once, close IRA and double-click **`Update IRA.bat`**.
+- To turn automatic updates off, add `"auto_update": false` to `Application\core\config\ui_settings.json`.
+- What happened during the last update is in `Runtime\updates\update.log`.
+
 ---
 
 ## 3. First-run setup (what you will see)
