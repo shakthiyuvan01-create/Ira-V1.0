@@ -62,11 +62,24 @@ class _FakeTTS:
     def use_token(token=None):
         return token or 1
 
+    class SpeechFeed:          # stand-in: these tests only pass plain strings
+        pass
+
+    @staticmethod
+    def speech_speed(config=None):
+        return float((config or {}).get("speech_speed", 1.2))
+
+    @staticmethod
+    def speak_parts(engine, parts):
+        for part in parts:
+            engine.speak(part)
+
     class EdgeTTSEngine:
         spoken = []
 
-        def __init__(self, voice):
+        def __init__(self, voice, speed=1.0):
             self.voice = voice
+            self.speed = speed
 
         def speak(self, text):
             _FakeTTS.EdgeTTSEngine.spoken.append(text)
@@ -81,6 +94,9 @@ def _voice(monkeypatch, create_player):
     tts_mod.create_tts_player = create_player
     tts_mod.use_token = _FakeTTS.use_token
     tts_mod.EdgeTTSEngine = _FakeTTS.EdgeTTSEngine
+    tts_mod.SpeechFeed = _FakeTTS.SpeechFeed
+    tts_mod.speech_speed = _FakeTTS.speech_speed
+    tts_mod.speak_parts = _FakeTTS.speak_parts
     core_pkg.tts = tts_mod
     monkeypatch.setitem(sys.modules, "core", core_pkg)
     monkeypatch.setitem(sys.modules, "core.tts", tts_mod)
@@ -93,7 +109,7 @@ def _voice(monkeypatch, create_player):
     v._speech_cancelled = lambda *a: False
     v.set_speaking = lambda on: None
     v.sapi = []
-    v._speak_windows_sapi = v.sapi.append
+    v._speak_windows_sapi = lambda text, speed=None: v.sapi.append(text)
     v.ui = type("UI", (), {"write_log": lambda self, m: None})()
     return v
 

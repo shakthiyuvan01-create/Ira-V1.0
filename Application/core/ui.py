@@ -4044,6 +4044,17 @@ class SettingsOverlay(QWidget):
         bl.addWidget(QLabel("Automatic"))
         lay.addWidget(box)
 
+        from core.settings_store import SPEECH_SPEEDS
+        box, bl = self._make_field(
+            "volume-2", "SPEECH SPEED",
+            "How fast IRA talks. Applies to every voice from the next reply.",
+        )
+        self._speech_speed = self._combo(
+            "Fast (1.2x)", [label for label, _ in SPEECH_SPEEDS], editable=False
+        )
+        bl.addWidget(self._speech_speed)
+        lay.addWidget(box)
+
         from core import push_to_talk
         box, bl = self._make_field("keyboard", "PUSH-TO-TALK",
                                    "Hold this key to talk; the microphone stays closed otherwise. Works in any app.")
@@ -4237,6 +4248,11 @@ class SettingsOverlay(QWidget):
         ui_prefs = self._gather_ui_prefs()
         r1 = save_providers(prov)
         r2 = save_profile(prof)
+        if hasattr(self, "_speech_speed"):
+            from core.settings_store import SPEECH_SPEEDS, save_speech_speed
+            chosen = dict(SPEECH_SPEEDS).get(self._speech_speed.currentText())
+            if chosen is not None:
+                r1["errors"] += save_speech_speed(chosen)["errors"]
         r3 = save_ui_prefs(ui_prefs)
         if self.performance_changed and not r3["errors"]:
             try:
@@ -4319,6 +4335,11 @@ class SettingsOverlay(QWidget):
         self._fav.setPlainText(prof.get("favorites", ""))
         self._rules.setPlainText(prof.get("rules", ""))
         self._news.setText(prof.get("news_city", ""))
+        if hasattr(self, "_speech_speed"):
+            from core.settings_store import SPEECH_SPEEDS, load_speech_speed
+            current = load_speech_speed()
+            label = min(SPEECH_SPEEDS, key=lambda item: abs(item[1] - current))[0]
+            self._speech_speed.setCurrentIndex(self._speech_speed.findText(label))
 
         # Load audio devices from persona_config.json
         try:
