@@ -4800,14 +4800,17 @@ class MainWindow(QMainWindow):
             if currently_on:
                 winreg.DeleteValue(reg, "IRA")
             else:
-                # launch_ira.pyw sets the working folder and the log, like the Desktop icon.
-                launcher = Path(__file__).resolve().parent.parent / "launch_ira.pyw"
-                use_launcher = launcher.exists() and not getattr(sys, "frozen", False)
-                script = str(launcher if use_launcher
-                             else Path(__file__).resolve().parent / "main.py")
-                pythonw = Path(sys.executable).parent / "pythonw.exe"
-                exe = str(pythonw if pythonw.exists() else sys.executable)
-                winreg.SetValueEx(reg, "IRA", 0, winreg.REG_SZ, f'"{exe}" "{script}"')
+                if getattr(sys, "frozen", False):   # installed IRA.exe
+                    cmd = f'"{sys.executable}"'
+                else:
+                    # launch_ira.pyw sets the working folder and the log, like the Desktop icon.
+                    launcher = Path(__file__).resolve().parent.parent / "launch_ira.pyw"
+                    script = str(launcher if launcher.exists()
+                                 else Path(__file__).resolve().parent / "main.py")
+                    pythonw = Path(sys.executable).parent / "pythonw.exe"
+                    exe = str(pythonw if pythonw.exists() else sys.executable)
+                    cmd = f'"{exe}" "{script}"'
+                winreg.SetValueEx(reg, "IRA", 0, winreg.REG_SZ, cmd)
             winreg.CloseKey(reg)
             return not currently_on
         except Exception as e:

@@ -5,5 +5,8 @@ Branding/
 # Local scratch and generated output
 tmp/
 output/
-# Built release zips (Application/tools/build_zip.py)
+
+# Built release zips (Application/tools/build_zip.py) and the Windows .exe build (packaging/windows)
+build/
 dist/
+Application/models/

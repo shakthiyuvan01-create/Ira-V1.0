@@ -1,0 +1,6 @@
+# Extra packages needed only to build IRA.exe (on top of Application/requirements.txt).
+pyinstaller>=6.11,<7
+pyinstaller-hooks-contrib>=2024.10
+# spaCy English model used by Kokoro's phonemizer (misaki). pip can't run inside
+# the packaged app, so it is bundled at build time instead of downloaded later.
+en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
