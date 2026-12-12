@@ -87,3 +87,6 @@ core/persona/contacts.json
 # IRA's logo ships with the app
 !assets/logo/*.png
 !assets/logo/*.ico
+
+# ---- Build stamp written by the self-updater ----
+/version.json
