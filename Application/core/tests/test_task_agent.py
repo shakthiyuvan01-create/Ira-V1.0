@@ -167,10 +167,19 @@ class BatchTests(_Base):
         self.assertEqual(self.act.calls, [("press", "tab"), ("press", "enter")])
 
     def test_time_budget(self):
+        clock = iter(range(0, 10_000, 100))
         decide = lambda prompt, image: '{"action":"press","keys":"tab"}'
-        result = self.agent(decide, time_budget=0.0001).run()
+        with mock.patch.object(task_agent.time, "monotonic", lambda: float(next(clock))):
+            result = self.agent(decide, time_budget=150).run()
         self.assertEqual(result.status, "limit")
         self.assertIn("minutes", result.message)
+
+    def test_stops_when_the_same_action_keeps_failing(self):
+        decide = lambda prompt, image: '{"action":"click","name":"Bluetooth"}'
+        result = self.agent(decide).run()
+        self.assertEqual(result.status, "failed")
+        self.assertIn("three times", result.message)
+        self.assertIn("failed twice", "\n".join(result.log))
 
     def test_open_url_is_limited_to_safe_links(self):
         self.assertTrue(task_agent._open_url("file:///C:/Windows/system32/cmd.exe").startswith("refused"))

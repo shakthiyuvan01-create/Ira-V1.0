@@ -47,5 +47,5 @@ miniaudio
 PyQt6-WebEngine
 tinytuya
 openwakeword
-kokoro>=0.9
+kokoro>=0.9; python_version < "3.13"  # Kokoro supports Python 3.10 to 3.12 only
 soundfile
