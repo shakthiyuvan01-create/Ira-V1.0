@@ -1567,6 +1567,12 @@ class JarvisLive:
         # ── Hand gesture control ──────────────────────────────────────────
         self._gesture_service: HandGestureService | None = None
         self.ui.on_hand_gesture = self._on_toggle_gesture
+        # 3D Studio's gesture mode needs the webcam: free it from media gestures first.
+        try:
+            from core.studio_window import StudioWindow as _StudioWindow
+            _StudioWindow.before_gesture_start = self._stop_media_gestures
+        except Exception as e:
+            print(f"[Studio] gesture hook unavailable: {e}")
 
         # Load and warm the local neural voice in the background at startup.
         # This keeps model loading out of the time between a reply appearing
@@ -2628,6 +2634,9 @@ class JarvisLive:
             studio_command = None
             if studio_intents.is_open_command(command):
                 studio_command = {"action": "open"}
+            elif studio_intents.gesture_command(command):
+                # "gesture mode on" opens the studio if needed and starts hand control.
+                studio_command = studio_intents.gesture_command(command)
             else:
                 from core.studio_window import StudioWindow
                 if StudioWindow.is_open():
@@ -3389,6 +3398,13 @@ class JarvisLive:
     def _get_audio_device(self, config_key: str = "audio_output_device", default=None):
         """Always use the operating system default microphone/speaker."""
         return default
+
+    def _stop_media_gestures(self):
+        """Release the webcam held by media hand gestures (used by 3D Studio)."""
+        if self._gesture_service and self._gesture_service.is_running:
+            self._gesture_service.stop()
+            self._gesture_service = None
+            self.ui.write_log("SYS: Media hand gestures paused for 3D Studio gesture mode")
 
     def _on_toggle_gesture(self):
         """Toggle hand gesture recognition on/off."""

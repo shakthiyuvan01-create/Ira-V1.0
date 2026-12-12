@@ -2,7 +2,8 @@
 
 "Ira, open 3D studio", then "add a red sphere", "move it up 2", "rotate the cube 45
 degrees", "make it metallic", "duplicate it", "delete the sphere", "undo",
-"save the scene as robot", "export as GLB", "import C:\\models\\chair.glb".
+"save the scene as robot", "export as GLB", "import C:\\models\\chair.glb",
+"gesture mode on" (move objects with your hands through the webcam).
 Scenes are saved in Application/assets/studio_scenes; exports go to
 Application/Data/3D Studio (ignored by Git) unless a full path is given.
 """
@@ -70,6 +71,12 @@ def design_3d(parameters: dict | None = None, player=None) -> str:
             return "Closed the 3D studio."
         studio.open()
 
+        if action == "gesture":
+            on = p.get("on", True)
+            if isinstance(on, str):
+                on = on.strip().lower() not in ("false", "off", "no", "0", "stop", "disable")
+            return studio.set_gesture_mode(bool(on))
+
         if action in ("save", "export"):
             fmt = "json" if action == "save" else str(p.get("format") or "glb").lower()
             if action == "save":
@@ -126,14 +133,17 @@ TOOL = {
         "transform (target; move: up/down/left/right/forward/back with amount; rotate degrees with axis "
         "x/y/z; scale factor; size), material (target; color; metalness 0-1; roughness 0-1), delete, "
         "duplicate, select, rename (name), group (targets, name), camera (view: front/top/side/back/reset), "
-        "undo, redo, clear, list, save (name), load (name or path), export (format glb or obj; name or path). "
+        "undo, redo, clear, list, save (name), load (name or path), export (format glb or obj; name or path), "
+        "gesture (on: true/false; webcam hand control: pinch or fist grabs and moves objects, two hands scale "
+        "and rotate). "
         "Target is an object name like cube1, a type like 'sphere', a group name, 'it' for the selected "
         "object, or 'all'."
     ),
     "parameters": {
         "type": "OBJECT",
         "properties": {
-            "action": {"type": "STRING", "description": "open | add | import | transform | material | delete | duplicate | select | rename | group | camera | undo | redo | clear | list | save | load | export | close"},
+            "action": {"type": "STRING", "description": "open | add | import | transform | material | delete | duplicate | select | rename | group | camera | undo | redo | clear | list | save | load | export | gesture | close"},
+            "on": {"type": "BOOLEAN", "description": "For gesture: true turns hand control on, false off"},
             "type": {"type": "STRING", "description": "Shape for add"},
             "target": {"type": "STRING", "description": "Object to change: name, type, group, 'it' or 'all'"},
             "targets": {"type": "STRING", "description": "Objects for group, comma separated"},
