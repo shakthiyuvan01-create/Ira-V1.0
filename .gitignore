@@ -5,3 +5,5 @@ Branding/
 # Local scratch and generated output
 tmp/
 output/
+# Built release zips (Application/tools/build_zip.py)
+dist/

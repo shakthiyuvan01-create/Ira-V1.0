@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import re
 
-SHAPES = r"(cube|box|sphere|ball|cylinder|tube|pillar|cone|pyramid|plane|floor|ground|torus|donut|ring|light|lamp)s?"
+SHAPES = (r"(cube|box|sphere|ball|cylinder|tube|pillar|cone|pyramid|plane|floor|ground|torus|donut|ring|light|lamp"
+          r"|pencil|eraser|rubber|mug|cup|chair|table|desk|car|rocket|tree)s?")
 COLORS = (
     "red|green|blue|yellow|orange|purple|violet|pink|white|black|gray|grey|silver|gold|brown|cyan|"
     "magenta|teal|navy|maroon|olive|lime|indigo|turquoise|beige|coral|crimson|salmon|skyblue|lightblue|"
@@ -148,6 +149,11 @@ def match(text: str) -> dict | None:
                  r"(?:\s+(?:file\s+)?(?:called|named|as)\s+(.+))?$", t)
     if m:
         return {"action": "export", "format": m.group(1) or "glb", "name": m.group(2) or ""}
+    m = re.match(r"^(?:import|load|open|add)\s+(?:the\s+)?(?:3d\s+)?(?:model|file|object)?\s*"
+                 r"([a-z]:[\\/].+\.(?:glb|gltf|obj|fbx))$", t)
+    if m:
+        # paths were lower-cased by _clean; Windows paths are case-insensitive
+        return {"action": "import", "path": m.group(1)}
     m = re.match(r"^save(?:\s+(?:the\s+)?(?:scene|design))?(?:\s+as\s+(.+))?$", t)
     if m:
         return {"action": "save", "name": m.group(1) or ""}

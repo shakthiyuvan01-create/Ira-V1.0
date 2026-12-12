@@ -122,7 +122,7 @@
     <div class="card">
       <ol class="steps">
         <li>Download the IRA <strong>.zip</strong> file and extract it to a simple place, for example <code>C:\IRA</code>.</li>
-        <li>Open the folder. You should see <code>Application</code>, <code>Launch IRA.vbs</code> and <code>Launch IRA (debug).bat</code>.</li>
+        <li>Open the folder. You should see <code>Setup IRA</code>, <code>Launch IRA</code>, <code>Install Shortcut</code> and an <code>Application</code> folder.</li>
         <li>If there is no <code>Runtime</code> or <code>Branding</code> folder, create empty ones next to <code>Application</code>.</li>
       </ol>
       <p>The rest of this guide assumes the folder is <code>C:\IRA</code>. If you used another place, change the path in the commands.</p>
@@ -171,9 +171,9 @@ notepad Application\.env</pre></div>
     <p class="sub">The first launch downloads the voice model (about 330 MB), so give it a few minutes.</p>
     <div class="card">
       <ol class="steps">
-        <li>Double-click <strong>Launch IRA (debug).bat</strong> the first time. A window shows progress and any errors.</li>
+        <li>Double-click <strong>Launch IRA</strong>, or the IRA icon that Setup IRA put on your Desktop. If IRA closes while starting, a message shows the error.</li>
         <li>When the orb appears, type <em>hello</em> in the chat box or say <em>"Ira, hello"</em>.</li>
-        <li>Once it works, use <strong>Launch IRA.vbs</strong> for a quiet start, and run <strong>Install IRA Shortcut.bat</strong> to add a desktop shortcut.</li>
+        <li>If the icon is missing or broken, double-click <strong>Install Shortcut</strong>.</li>
       </ol>
     </div>
     <div class="note"><svg><use href="#i-info"/></svg><div>Allow microphone access if Windows asks. IRA uses your default microphone and speakers.</div></div>
@@ -218,7 +218,7 @@ notepad Application\.env</pre></div>
     </div>
     <div class="card">
       <h3>IRA closes right away</h3>
-      <p>Start it with <strong>Launch IRA (debug).bat</strong> and read the last red lines. The log is also saved at <code>Runtime\ira_startup.log</code>.</p>
+      <p>Start it with <strong>Application\tools\Launch IRA (debug).bat</strong> and read the last red lines. The log is also saved at <code>Runtime\ira_startup.log</code>.</p>
     </div>
     <div class="card">
       <h3>"All providers failed" or "quota"</h3>

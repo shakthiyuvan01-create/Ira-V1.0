@@ -74,6 +74,12 @@ def _gemini(prompt, image_b64, mime):
     return GeminiProvider().vision(prompt, image_b64, mime)
 
 
+def _gemini_fast(prompt, image_b64, mime):
+    from core.providers.gemini import GeminiProvider
+    model = os.getenv("TASK_AGENT_MODEL", "").strip()
+    return GeminiProvider().vision(prompt, image_b64, mime, max_tokens=1200, fast=True, model=model)
+
+
 def _openrouter(prompt, image_b64, mime):
     key = os.getenv("OPENROUTER_API_KEY", "").strip()
     if not key:
@@ -122,19 +128,27 @@ _PROVIDERS = {"gemini": _gemini, "openrouter": _openrouter, "groq": _groq,
               "custom": _custom, "ollama": _ollama}
 
 
-def describe(prompt: str, image_b64: str, mime: str = "image/jpeg") -> str:
-    """Answer a question about an image; raises RuntimeError listing every failure."""
+def describe(prompt: str, image_b64: str, mime: str = "image/jpeg", *,
+             skip: tuple[str, ...] = (), fast: bool = False) -> str:
+    """Answer a question about an image; raises RuntimeError listing every failure.
+
+    skip: providers not to try (the computer-control agent skips the local Ollama
+    model, which takes minutes per screenshot on a CPU). fast: Gemini answers
+    without "thinking" and in JSON, for quick action planning."""
     global last_provider
     image_b64, mime = _shrink(image_b64, mime)
     order = [n.strip().lower() for n in os.getenv("VISION_PROVIDER_ORDER", DEFAULT_ORDER).split(",")
-             if n.strip().lower() in _PROVIDERS]
+             if n.strip().lower() in _PROVIDERS and n.strip().lower() not in skip]
     errors = []
     for name in order:
         with _lock:
             if _cooldown.get(name, 0) > time.monotonic():
                 continue
         try:
-            answer = _PROVIDERS[name](prompt or "Describe this image.", image_b64, mime)
+            if name == "gemini" and fast:
+                answer = _gemini_fast(prompt, image_b64, mime)
+            else:
+                answer = _PROVIDERS[name](prompt or "Describe this image.", image_b64, mime)
             last_provider = name
             return answer
         except LookupError as exc:          # not configured: skip quietly

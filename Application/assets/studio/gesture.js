@@ -34,9 +34,7 @@
 
   // ── Bridge to IRA (Python) ─────────────────────────────────────────────
   let bridge = null;
-  if (window.qt && window.qt.webChannelTransport && window.QWebChannel) {
-    new QWebChannel(window.qt.webChannelTransport, ch => { bridge = ch.objects.ira; });
-  }
+  if (window.iraChannel) window.iraChannel.then(ch => { bridge = (ch && ch.objects.ira) || null; });
 
   let active = false, starting = false;
   function paintButton() {
@@ -124,8 +122,10 @@
   function pick(u, v) {
     ndc.set(u * 2 - 1, 1 - v * 2);
     ray.setFromCamera(ndc, camera);
-    const hit = ray.intersectObjects(content.children, false)[0];
-    if (hit) return hit.object.name;
+    const hit = ray.intersectObjects(content.children, true)[0];   // imported models are groups
+    let o = hit && hit.object;
+    while (o && o.parent !== content) o = o.parent;
+    if (o) return o.userData.spec || o.name;
     let best = null, bestPx = 70;   // forgiving: the nearest object centre within 70 px
     for (const m of content.children) {
       tmp.copy(m.position).project(camera);
@@ -165,7 +165,7 @@
     for (const h of g) if (!target) target = pick(h.u, h.v);   // either hand may be on the object
     if (target) {
       S.select(target);                             // highlights it (rebuilds the meshes)
-      mesh = content.getObjectByName(target);
+      mesh = content.children.find(o => o.name === target);
       mode = g.length > 1 ? "two" : "move";
       S.say(`Holding ${target}.`);
     } else {
@@ -213,7 +213,7 @@
       return;
     }
     if (!mesh.parent) {                             // the scene was rebuilt (e.g. a voice command)
-      mesh = content.getObjectByName(target);
+      mesh = content.children.find(o => o.name === target);
       if (!mesh) { mode = "idle"; base = null; target = null; return; }
       baseline(g);
     }
